@@ -10,6 +10,8 @@ Download [dist/huashu-art-motion.zip](dist/huashu-art-motion.zip) and import the
 
 The runtime is designed for network-restricted sandboxes. HTML output embeds its scripts, fonts, and supplied media. Excel statistics require compatible offline NumPy and pandas packages. PDF text extraction, DOCX text extraction, and animation building use bundled or standard-library components.
 
+Set a background for the whole video or for individual shots. Use a solid color, a gradient, a texture, or an uploaded image. See [background examples](huashu-art-motion/references/hiagent-runtime.md#动画背景).
+
 ## Source
 
 - Skill instructions: [huashu-art-motion/SKILL.md](huashu-art-motion/SKILL.md)

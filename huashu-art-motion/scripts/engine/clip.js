@@ -25,7 +25,7 @@ C.fit = (iw, ih, bx, by, bw, bh) => { const s = Math.min(bw / iw, bh / ih); cons
 C.sub = (r, box) => ({ x: box.x + r[0] * box.w, y: box.y + r[1] * box.h, w: r[2] * box.w, h: r[3] * box.h });
 C.text = (cue, ...fallback) => (cue && (cue.text ?? cue.data?.text)) ?? fallback.find(v => v != null) ?? '';
 
-window.createMotionClip = async function (spec, G, canvas) {
+window.createMotionClip = async function (spec, G, canvas, background) {
   const c = canvas.getContext('2d');
   const { width: W, height: H, fps: FPS } = spec;
   const fail = message => { throw new Error(message); };
@@ -33,6 +33,7 @@ window.createMotionClip = async function (spec, G, canvas) {
   // 主题色板：在加载素材之前核，写错就别白等图片
   let pal = null;
   if (!(G.legacyTheme && G.legacyTheme(spec.theme))) { try { pal = PAL.resolve(spec.theme); } catch (e) { return fail(e.message); } }
+  if (background) pal = window.MOTION_BACKGROUND.palette(background, pal || {});
   // 成片质感层（spec.finish）：写错预设名就别白等图片
   let fin = null; try { fin = FINISH.resolve(spec.finish); } catch (e) { return fail(e.message); }
   // 图片
@@ -52,6 +53,7 @@ window.createMotionClip = async function (spec, G, canvas) {
   const safe = { top: 0, bottom: 0, left: 0, right: 0, ...(spec.safe || {}) };   // 让开的边（px）：管线烧录字幕、平台 UI 压在这里，带字的语法不往里排
   const box = { x: safe.left, y: safe.top, w: W - safe.left - safe.right, h: H - safe.top - safe.bottom };   // 让开之后的内容框，语法排版用它（ctx.box）
   const ctx = { spec, data: spec.data || {}, theme: spec.theme || {}, pal, cues, W, H, FPS, u: Math.min(W, H) / 1080, portrait: H > W, alpha: !!spec.alpha, IMG, dur: spec.duration, safe, box,
+    defaultBackground: !spec.alpha && !background,
     of: (...kinds) => cues.filter(q => kinds.includes(q.kind)), lt: (t, at) => C.lt(t, at, FPS), p: (t, at, d) => C.p(t, at, d, FPS),
     // 素材：still = 定版式用的那张（image，或 frames 的第一帧）；frame = t 时刻画哪一帧（frames 从 at 起按 q.fps（默认 30）播，播完停在最后一帧，q.loop 循环）
     still: q => q && (q.image ? IMG[q.image] : q.frames ? IMG[q.frames[0]] : null),
@@ -62,7 +64,7 @@ window.createMotionClip = async function (spec, G, canvas) {
     console.warn(`语法 ${spec.grammar} 还没接 safe（语法对象里没有 safe: true），spec.safe 被忽略：字幕带可能压在字上`);
   if (G.init) G.init(ctx);
   // safe.fill：让开的边涂成这个颜色（竖屏片把图表做成和相邻 contain 素材同一块「卡片」，外面是片子的底色）；透明模式下不涂
-  const band = (safe.fill && !spec.alpha) ? (cc => { cc.fillStyle = safe.fill; const { top: t0, bottom: b0, left: l0, right: r0 } = safe;
+  const band = (safe.fill && ctx.defaultBackground) ? (cc => { cc.fillStyle = safe.fill; const { top: t0, bottom: b0, left: l0, right: r0 } = safe;
     if (t0) cc.fillRect(0, 0, W, t0); if (b0) cc.fillRect(0, H - b0, W, b0); if (l0) cc.fillRect(0, 0, l0, H); if (r0) cc.fillRect(W - r0, 0, r0, H); }) : null;
   return t => {
     c.setTransform(1, 0, 0, 1, 0, 0);

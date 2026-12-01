@@ -26,6 +26,14 @@ IMAGE_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
 }
 AUDIO_TYPES = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg"}
+HEX_COLOR = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})", re.I)
+BACKGROUND_PRESETS = {
+    "midnight": {"type": "radial", "colors": ["#28456a", "#101827", "#0b101a"]},
+    "blueprint": {"type": "linear", "colors": ["#102941", "#174863"], "angle": 120, "pattern": "grid"},
+    "paper": {"type": "linear", "colors": ["#fff8e9", "#ebd8bc"], "angle": 145, "pattern": "grain"},
+    "dusk": {"type": "linear", "colors": ["#2d214a", "#532b49", "#652e3d"], "angle": 120},
+    "mint": {"type": "radial", "colors": ["#f6fbef", "#c9e5db"], "pattern": "dots"},
+}
 LIBRARIES = (
     "util", "paint", "brush", "render", "post", "rig", "rig_huashu", "kit", "medium",
     "palettes", "motion", "camera", "diagram", "typo", "chart", "ui", "collage",
@@ -65,6 +73,57 @@ def project_path(base, raw, field):
     if not isinstance(raw, str) or not raw or "://" in raw or raw.startswith(("data:", "//")):
         raise ValueError(f"{field} 需要本地文件路径")
     return (base / raw).resolve()
+
+
+def background_config(raw, base, encode_image, field):
+    if isinstance(raw, str):
+        if raw in BACKGROUND_PRESETS:
+            return dict(BACKGROUND_PRESETS[raw])
+        raw = {"type": "solid", "color": raw}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{field} 需要背景预设、十六进制色值或配置对象")
+
+    def color(value):
+        if not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
+            raise ValueError(f"{field} 的颜色须使用 #RGB 或 #RRGGBB")
+        return value
+
+    kind = raw.get("type")
+    fields = {
+        "solid": {"color"}, "linear": {"colors", "angle"}, "radial": {"colors"},
+        "image": {"path", "scrim", "opacity"},
+    }
+    if not isinstance(kind, str) or kind not in fields:
+        raise ValueError(f"{field}.type 可用 solid、linear、radial、image")
+    unknown = raw.keys() - fields[kind] - {"type", "pattern"}
+    if unknown:
+        raise ValueError(f"{field} 不支持字段：{', '.join(sorted(unknown))}")
+    bg = {"type": kind}
+    if "pattern" in raw:
+        if raw["pattern"] not in ("grid", "dots", "grain"):
+            raise ValueError(f"{field}.pattern 可用 grid、dots、grain")
+        bg["pattern"] = raw["pattern"]
+    if kind == "solid":
+        bg["color"] = color(raw.get("color"))
+    elif kind in ("linear", "radial"):
+        colors = raw.get("colors")
+        if not isinstance(colors, list) or not 2 <= len(colors) <= 5:
+            raise ValueError(f"{field}.colors 需要 2–5 个颜色")
+        bg["colors"] = [color(value) for value in colors]
+        if kind == "linear":
+            angle = raw.get("angle", 135)
+            if type(angle) not in (int, float) or not math.isfinite(angle):
+                raise ValueError(f"{field}.angle 需要有限的角度值")
+            bg["angle"] = angle % 360
+    else:
+        opacity = raw.get("opacity", .72)
+        if type(opacity) not in (int, float) or not 0 <= opacity <= 1:
+            raise ValueError(f"{field}.opacity 必须介于 0 和 1")
+        bg.update(
+            scrim=color(raw.get("scrim", "#101827")), opacity=opacity,
+            asset=encode_image(project_path(base, raw.get("path"), f"{field}.path")),
+        )
+    return bg
 
 
 def identifier(value, field):
@@ -135,7 +194,7 @@ def font_scripts(sources, extras):
     )
 
 
-def build(project, base, title, audio):
+def build(project, base, title, audio, *, background_override=None, background_base=None):
     width, height, fps = dimensions(project)
     title = title or project.get("title", "艺术动画")
     if not isinstance(title, str) or not title.strip():
@@ -164,6 +223,17 @@ def build(project, base, title, audio):
             raise ValueError(f"素材名 {key} 请换一个非 asset_ 开头的名称")
         asset_urls[key] = media_url(project_path(base, raw, key), IMAGE_TYPES)
 
+    def resolve_background(raw, parent, field):
+        if raw is None:
+            return None
+        if transparent:
+            raise ValueError(f"{field} 与 alpha: true 不可同时使用")
+        return background_config(raw, parent, encode_image, field)
+
+    project_background = resolve_background(
+        background_override if background_override is not None else project.get("background"),
+        background_base or base, "background",
+    )
     transition_source = (ENGINE / "transitions.js").read_text(encoding="utf-8")
     transition_names = set(re.findall(r"^  ([a-zA-Z0-9_]+)\(", transition_source, re.M))
     eras, clip_sources, scene_sources, warnings = [], [], {}, []
@@ -187,6 +257,11 @@ def build(project, base, title, audio):
             if type(delay) not in (int, float) or not math.isfinite(delay) or delay < 0:
                 raise ValueError("transition.delay 必须是非负秒数")
             era["transition"] = transition
+        bg = project_background
+        if background_override is None and "background" in shot:
+            bg = resolve_background(
+                shot["background"], background_base or base, f"第 {index + 1} 镜的 background",
+            )
         if "spec" in shot:
             path = project_path(base, shot["spec"], "spec")
             spec = read_object(path)
@@ -195,6 +270,9 @@ def build(project, base, title, audio):
             if spec.get("alpha", transparent) != transparent:
                 raise ValueError(f"{path.name} 的 alpha 与项目设置不同")
             spec = {**spec, "width": width, "height": height, "fps": fps, "alpha": transparent}
+            if background_override is None and "background" not in shot and "background" in spec:
+                bg = resolve_background(spec["background"], path.parent, f"{path.name} 的 background")
+            spec.pop("background", None)
             warnings.extend(f"{path.name}：{line}" for line in validate_clip(path, spec))
             localize(spec, path.parent, encode_image)
             grammar_path = ENGINE / "clips" / f"{spec['grammar']}.js"
@@ -220,6 +298,8 @@ def build(project, base, title, audio):
                 dur=seconds(shot.get("duration"), "scene.duration"),
                 motionScene=scene, assets=list(named_assets),
             )
+        if bg is not None:
+            era["background"] = bg
         if transition and transition["dur"] + transition.get("delay", 0) > era["dur"]:
             raise ValueError(f"第 {index + 1} 镜的转场超过镜长")
         eras.append(era)
@@ -235,6 +315,8 @@ def build(project, base, title, audio):
     }
     sources = ["\n".join(f"window.{key} = {json_for_script(data)};" for key, data in variables.items())]
     sources.extend((ENGINE / f"lib/{name}.js").read_text(encoding="utf-8") for name in LIBRARIES)
+    if any("background" in era for era in eras):
+        sources.append((WEB / "background.js").read_text(encoding="utf-8"))
     sources.extend([
         transition_source,
         (ENGINE / "clip.js").read_text(encoding="utf-8"),
@@ -290,6 +372,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="成品 .html 文件路径")
     parser.add_argument("--title")
     parser.add_argument("--audio", type=Path, help="可选的一条本地 WAV、MP3、M4A 或 Ogg")
+    parser.add_argument("--background", help="统一替换背景，可填预设名或 #RRGGBB")
     args = parser.parse_args()
 
     try:
@@ -298,6 +381,8 @@ def main():
             raise ValueError("--out 请以 .html 结尾")
         path = EXAMPLES / f"{args.demo}.json" if args.demo else args.project
         if args.showcase:
+            if args.background is not None:
+                raise ValueError("--showcase 使用固定示范画面；请用 --spec 或 --project 指定背景")
             page = build_showcase(args.showcase, args.title, args.audio)
             result = {"showcase": args.showcase}
         elif path:
@@ -316,7 +401,9 @@ def main():
             }
             base = Path.cwd()
         if not args.showcase:
-            page, duration, warnings = build(project, base, args.title, args.audio)
+            page, duration, warnings = build(
+                project, base, args.title, args.audio, background_override=args.background,
+            )
             result = {"duration_s": duration, "shots": len(project["shots"]), "warnings": warnings}
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = None

@@ -28,7 +28,11 @@ function load(src) {
 }
 async function boot() {
   const list = new Set();
-  for (const e of ERAS) (e.assets || []).concat(e.plate ? [e.plate] : []).forEach(s => list.add(s));
+  for (const e of ERAS) {
+    for (const asset of e.assets || []) list.add(asset);
+    if (e.plate) list.add(e.plate);
+    if (e.background?.asset) list.add(e.background.asset);
+  }
   (window.EXTRA_ASSETS || []).forEach(s => list.add(s));
   try { await Promise.all([...list].map(async s => { IMG[s] = await load(s); })); }
   catch (src) { window.__bootFailed = `图片加载失败：${src}（段的 assets / plate / window.EXTRA_ASSETS 里点名的文件不存在或不是图片）`; console.error('BOOT FAILED\n' + window.__bootFailed); return; }
@@ -221,6 +225,7 @@ function drawEra(c, e, t, prev, punchFrom, noCounter) {
   const lt = t - e.t0;
   c.save();
   c.clearRect(0, 0, W, H);
+  if (e.background) window.MOTION_BACKGROUND.draw(c, e.background, IMG[e.background.asset], W, H);
   // 拍点镜头冲击（只作用于场景层，年份牌不缩放）：s(k)=1+0.03·(1-k/20)^1.5，k=转场开始后的帧数
   // 冲击跟「正在进来的那一段」的转场起点走：转场期间旧段也一起放大（原片拍点那一帧整屏都在冲）
   const pe = punchFrom || e;
@@ -234,7 +239,7 @@ function drawEra(c, e, t, prev, punchFrom, noCounter) {
     if (!im) throw new Error(`视频帧没加载：${url}（渲染前要先 await window.prepare(t)；render.py 已经这么做，自己写的脚本也要）`);
     if (e.clipDraw) e.clipDraw(c, im, lt, t); else MD.cover(c, im); }
   else if (e.plate && !e.draw) c.drawImage(IMG[e.plate], 0, 0, W, H);
-  if (e.draw) e.draw(c, lt, t, IMG, prev);
+  if (e.draw) e.draw(c, lt, t, IMG, prev, e.background);
   c.restore();
   if (!noCounter) drawCounter(c, e, t);
   c.restore();

@@ -22,8 +22,10 @@ return {
   fonts: ['PuHui-Black', 'PuHui-Heavy', 'PuHui-Bold'],
   safe: true,
   init(ctx) {
-    TP = ctx.data.palette ? null : ctx.pal;
-    const { W, u } = ctx, pal = ctx.data.palette || (TP ? fromPal(TP) : PAGES0), g = document.createElement('canvas').getContext('2d');
+    const custom = !ctx.defaultBackground && !ctx.alpha;
+    TP = ctx.data.palette && !custom ? null : ctx.pal;
+    const pal = custom ? [[TP.bg, TP.ink]] : ctx.data.palette || (TP ? fromPal(TP) : PAGES0);
+    const { W, u } = ctx, g = document.createElement('canvas').getContext('2d');
     pages = ctx.of('title', 'point', 'number').map((q, i) => {
       const num = q.kind === 'number', nd = q.data || {};
       const text = num ? (nd.prefix || '') + TY.fmt(nd.value || 0, nd.decimals ?? 0) + (nd.suffix || '') : (q.text || '');
@@ -47,7 +49,7 @@ return {
     const P = pages[Math.max(0, k)]; if (!P) return;
     const page = (p, c2) => drawPage(c2, p, t, ctx);
     // 底＋点阵
-    if (!ctx.alpha) { c.fillStyle = P.col[0]; c.fillRect(0, 0, W, H); dots(c, t, P.col[1], 0.07, u, W, H); }
+    if (ctx.defaultBackground) { c.fillStyle = P.col[0]; c.fillRect(0, 0, W, H); dots(c, t, P.col[1], 0.07, u, W, H); }
     if (k >= 0) {
       // 拍点微冲：每个 cue 落下时整屏放大 1.5%，0.15s 衰减
       let bump = 1; for (const q of ctx.cues) { const l = t - q.at; if (l >= 0 && l < 0.4) bump += 0.015 * Math.exp(-l * 22); }
@@ -59,7 +61,15 @@ return {
     const N = pages[k + 1];
     if (N && !ctx.alpha) {
       const p = (t - (N.show - 0.3)) / 0.36; if (p > 0 && p < 1) {
-        const mid = (TP ? [TP.accent, TP.accent2, TP.ink, TP.bg] : ['#FFD23F', '#FF5A36', '#14213D', '#3A86FF']).find(x => !same(x, P.col[0]) && !same(x, N.col[0])), cols = [mid, N.col[0]], sk = H * 0.35;   // 两条：一条和前后底色都不同的强调色＋新底色（以前第一条是字色，白字页前会整屏闪一帧白）
+        const mid = (TP ? [TP.accent, TP.accent2, TP.ink, TP.bg] : ['#FFD23F', '#FF5A36', '#14213D', '#3A86FF']).find(x => !same(x, P.col[0]) && !same(x, N.col[0])), sk = H * 0.35;
+        if (!ctx.defaultBackground) {
+          // 自定义底图保持可见，只让一条窄色带掠过。
+          const width = W * .12, x = lerp(-sk - width, W + sk, MO.expoInOut(p));
+          c.fillStyle = mid || TP.ink;
+          c.fill(U.poly([[x + sk, 0], [x + sk + width, 0], [x + width, H], [x, H]]));
+          return;
+        }
+        const cols = [mid, N.col[0]];
         const edge = q => lerp(-sk - 40, W + sk + 40, MO.expoInOut(clamp(q)));
         cols.forEach((col, i) => { const x = edge((p - i * 0.12) / 0.76); c.save(); c.beginPath(); c.moveTo(-sk - 60, 0); c.lineTo(x + sk, 0); c.lineTo(x, H); c.lineTo(-sk - 60, H); c.closePath(); c.clip(); c.fillStyle = col; c.fillRect(0, 0, W, H); c.restore(); });
       }

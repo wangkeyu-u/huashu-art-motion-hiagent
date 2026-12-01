@@ -28,6 +28,7 @@ PDF/Word 结合上下文提炼主题、结论、步骤、争议或行动，按�
 {
   "title": "试点复盘",
   "style": "archive",
+  "background": "paper",
   "width": 1280,
   "height": 720,
   "shots": [
@@ -39,6 +40,7 @@ PDF/Word 结合上下文提炼主题、结论、步骤、争议或行动，按�
 ```
 
 - 整片 `style` 支持 `editorial` 纸本图解、`archive` 档案调查、`chalk` 黑板推导、`keynote` 发布会简报。省略时按镜头内容选择。也可在单镜用 `style` 指定。命令行 `--style` 可直接输出相同证据的另一个整片版本。
+- 整片和逐镜都可单独设置 [`background`](hiagent-runtime.md#动画背景)。也可用 `--background blueprint` 统一更换背景。
 - 档案调查使用不对称的侧栏和证据纸张，类别数据用横条。黑板推导可用 `beats` 逐项画出流程，短语必须按顺序出现在该镜原文摘录里。发布会简报用大的关键数字和独立图表区。
 - `trend` 显示 DB-GPT 的已有期间均值，横坐标按可用期间等距排布。默认取最后 8 个点。
 - `groups` 显示原引擎生成的分组求和，按求和排序。用 `column` 选择分组字段。

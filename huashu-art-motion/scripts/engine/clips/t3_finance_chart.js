@@ -100,7 +100,7 @@ return {
     const c = ctx.alpha ? (BUF = BUF || document.createElement('canvas'), BUF.width = ctx.W, BUF.height = ctx.H, BUF.getContext('2d')) : c0;
     const { W, H, u, data: d } = ctx, { m, F, yS, xs, S, kind } = L, fs = ctx.portrait ? 1.2 : 1;   // 竖屏在手机上看：小字放大两成
     const qt = ctx.of('title')[0] || { at: 0 }, lt = ctx.lt(t, qt.at);
-    if (!ctx.alpha) { c.fillStyle = P.bg; c.fillRect(0, 0, W, H); }
+    if (ctx.defaultBackground) { c.fillStyle = P.bg; c.fillRect(0, 0, W, H); }
     // ---- 版式：顶红线 → 小旗 → 标题 → 副标题（单位/口径）→ 来源 → 角标 ----
     if (lt > 0) {
       const p = MO.quintOut(MO.seg(lt, 0, 0.45));

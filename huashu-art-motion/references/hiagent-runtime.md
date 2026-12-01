@@ -12,6 +12,29 @@
 - 带视频素材的分镜，可把已提取的 PNG、JPEG、WebP 帧写进原版 `cues[].frames`，目录或文件列表均可。目录按文件名排序。这里的原生视频导出使用客户端编码，实际帧率取决于浏览器和设备。最长边超过 1920 的画面会按比例缩小为视频，PNG 保存原尺寸。
 - 源码与素材可留在任务目录供修订。发布仅用已配置的文件产物工具。
 
+## 动画背景
+
+在 `project.json` 或文件分析的 `plan.json` 根级写 `"background": "blueprint"`，或给某个 `shots[]` 项设置自己的背景。直接构建解说片段时，`spec.json` 根级同样支持 `background`。优先级为命令行 `--background`、逐镜设置、片段 spec、整片设置。逐镜写 `null` 可以恢复模板原本的背景。自定义背景与 `alpha: true` 分开使用。
+
+| 想要的背景 | `background` 的值 |
+| --- | --- |
+| 深蓝聚光 | `"midnight"` |
+| 蓝色工程网格 | `"blueprint"` |
+| 暖色纸纹 | `"paper"` |
+| 紫红暮色渐变 | `"dusk"` |
+| 薄荷色与淡点阵 | `"mint"` |
+| 品牌纯色 | `"#14263d"` |
+| 自配渐变和纹理 | `{"type":"linear","colors":["#15294a","#48295f"],"angle":120,"pattern":"dots"}` |
+| 上传的照片 | `{"type":"image","path":"背景.jpg","scrim":"#101827","opacity":0.72}` |
+
+- `linear` 和 `radial` 支持 2–5 个色值。线性渐变默认 `135` 度，`90` 度向右。任何背景对象可选加 `"pattern":"grid"`、`"dots"` 或 `"grain"`。
+- 图片支持本地 PNG、JPEG、WebP，相对路径以写该配置的 JSON 所在目录为准。图片等比铺满并内嵌，默认盖 72% 深色蒙层。浅色照片可改用浅色蒙层，例如 `"scrim":"#fff9ee"`。优先使用同明暗范围的几个渐变色，以便模板自动搭配文字。
+- 背景随画面进入转场、PNG 和视频导出。满幅截图本身会挡住它，需要留出四周空间时使用片段的 `contain` 布局。示范片 `--showcase` 用于对照固定画面，制作新内容时用 `--spec` 或 `--project`。
+
+```bash
+python3 "<skill>/scripts/build_html.py" --demo chart --background dusk --out "chart.html"
+```
+
 ## 混合分镜
 
 项目时钟和画幅由项目级 `width`、`height`、`fps` 决定。解说片段 JSON 的 `duration` 算作镜长。自定义场景的秒数写在 `duration`。场景镜头需要填写 `scene` 与本地 `script`。参数化解说支持竖屏。
@@ -37,10 +60,12 @@
 
 ```js
 window.SCENES.opening = {
-  draw(context, localTime, filmTime, images) {
+  draw(context, localTime, filmTime, images, previous, background) {
     const { W, H } = window.STAGE;
-    context.fillStyle = "#efe3c7";
-    context.fillRect(0, 0, W, H);
+    if (!background) {
+      context.fillStyle = "#efe3c7";
+      context.fillRect(0, 0, W, H);
+    }
     const progress = window.U.ss(0, 1.2, localTime);
     const image = images.photo;
     const scale = Math.min(W * 0.55 / image.width, H * 0.72 / image.height);
@@ -52,6 +77,7 @@ window.SCENES.opening = {
 ```
 
 - `localTime` 是镜内时间，上一镜在转场中会继续得到新的时间。用有种子的 `U.rng`，同一时刻应得到同一画面。
+- 第六个参数 `background` 存在时，引擎已画好全幅背景。自定义场景这时只画内容层，可用 `window.MOTION_BACKGROUND.palette(background)` 获取适合当前底图的字色。
 - 插值请写 `U.lerp(a, b, progress)`。运行时也提供全局 `lerp(a, b, progress)`，兼容 HiAgent 生成的旧场景代码。
 - `images` 是项目级素材表，只有实际保存到本地的图片会被内嵌。需要布局框、图文、曲线或材质时，可复用 `scripts/engine/lib/` 中已有函数。
 - 如果场景代码运行时才拼出字体名，在项目的 `"fonts"` 数组明确列出这些字体名。随包字体名见 `scripts/engine/lib/fonts.js`。

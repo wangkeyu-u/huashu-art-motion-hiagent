@@ -105,7 +105,7 @@ return {
   draw(c0, t, ctx) {
     const { W, H, u } = ctx;
     const c = ctx.alpha ? (BUF = BUF || document.createElement('canvas'), BUF.width = W, BUF.height = H, BUF.getContext('2d')) : c0;
-    if (!ctx.alpha) { c.fillStyle = ctx.pal ? ctx.pal.bg : '#000'; c.fillRect(0, 0, W, H); }
+    if (ctx.defaultBackground) { c.fillStyle = ctx.pal ? ctx.pal.bg : '#000'; c.fillRect(0, 0, W, H); }
     // ---- 标题（同一时间只有一个，换标题 = 旧的上移淡出、新的 Write） ----
     L.titles.forEach((z, i) => {
       const q = z.q, nx = L.titles[i + 1], out = nx ? MO.smooth(MO.seg(t, nx.q.at - 0.45, nx.q.at)) : 0; if (out >= 1 || ctx.lt(t, q.at) <= 0) return;

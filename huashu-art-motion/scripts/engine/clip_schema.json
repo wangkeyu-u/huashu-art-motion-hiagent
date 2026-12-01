@@ -1,7 +1,7 @@
 {
   "_说明": "参数化片段 spec 的字段表，clip_lint.py 读它。来源是各 clips/<语法>.js 头注释；改语法时同步改这里。cue.data 里写了表外的键只是告警（语法可能认得更多）。",
   "common": {
-    "spec": ["grammar", "duration", "fps", "width", "height", "safe", "theme", "alpha", "data", "cues", "finish"],
+    "spec": ["grammar", "duration", "fps", "width", "height", "safe", "theme", "alpha", "data", "cues", "finish", "background"],
     "cue": ["at", "kind", "text", "sub", "data", "image", "frames", "fps", "loop", "dur"],
     "themes": ["paper", "poster", "ink", "navy", "bauhaus", "snow", "wood", "chalk"],
     "finish": ["clean", "soft", "film", "punch"]

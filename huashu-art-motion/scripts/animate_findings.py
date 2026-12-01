@@ -183,6 +183,8 @@ def project_for(plan, sources, scratch, style_override=None):
         "title": plan.get("title", "文件分析动画"), "width": plan.get("width", 1280),
         "height": plan.get("height", 720), "fps": plan.get("fps", 30), "shots": [],
     }
+    if "background" in plan:
+        project["background"] = plan["background"]
     shots = plan.get("shots")
     if not isinstance(shots, list) or not shots or any(not isinstance(shot, dict) for shot in shots):
         raise ValueError("需要至少一个引用证据的镜头")
@@ -214,6 +216,8 @@ def project_for(plan, sources, scratch, style_override=None):
             styled.append(f"window.SCENES.{scene} = window.makeFindingScene({json_for_script(style)}, {json_for_script(data)});")
             era = {"scene": scene, "script": "findings.js", "duration": duration}
         era["chapter"] = f"{STYLES[style]} · {compact(title)}"
+        if "background" in shot:
+            era["background"] = shot["background"]
         if index > 1:
             era["transition"] = {"type": "crossfade", "dur": .22, "punch": False}
         project["shots"].append(era)
@@ -228,6 +232,7 @@ def main():
     parser.add_argument("analysis", type=Path, help="analyze_input.py 生成的 analysis.json")
     parser.add_argument("--plan", type=Path, help="指定要展示的证据和编排顺序")
     parser.add_argument("--style", choices=["auto", *STYLES], help="选择整片风格，覆盖逐镜设置")
+    parser.add_argument("--background", help="统一替换背景，可填预设名或 #RRGGBB")
     parser.add_argument("--audio", type=Path, help="可选的本地音轨")
     parser.add_argument("--out", type=Path, required=True, help="自包含 HTML 文件")
     args = parser.parse_args()
@@ -243,7 +248,10 @@ def main():
         with tempfile.TemporaryDirectory() as folder:
             scratch = Path(folder)
             project = project_for(plan, sources, scratch, args.style)
-            page, duration, warnings = build(project, scratch, None, args.audio)
+            page, duration, warnings = build(
+                project, scratch, None, args.audio, background_override=args.background,
+                background_base=args.plan.resolve().parent if args.plan else None,
+            )
             atomic_text(out, page)
         print(json.dumps({
             "html": str(out), "duration_s": duration, "shots": len(project["shots"]), "warnings": warnings,

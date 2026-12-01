@@ -188,7 +188,7 @@ return {
   draw(c, t, ctx) {
     const { W, H, u } = ctx, cam = CAM.at(keys, t);
     const g = ctx.alpha ? (() => { const b = UI.scratch('clip_y3buf', W, H), x = b.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); return x; })() : c;
-    if (!ctx.alpha) { c.fillStyle = BOARD; c.fillRect(0, 0, W, H); }
+    if (ctx.defaultBackground) { c.fillStyle = BOARD; c.fillRect(0, 0, W, H); }
     g.save(); CAM.apply(g, cam); const { tip, col } = B.draw(g, t); g.restore();
     const pen = penAt(t, cam, tip, ctx);
     if (pen) DG.pen(g, pen[0], pen[1], col || B.penColor(t), Math.sin(t * 7) * 0.03);

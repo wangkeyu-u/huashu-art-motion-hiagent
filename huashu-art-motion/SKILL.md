@@ -3,7 +3,7 @@ name: huashu-art-motion
 description: 在 HiAgent 用代码制作产品演示、口播解说、动态图表和文件分析动画。使用 DB-GPT 分析 Excel、CSV，读取 PDF 与 Word 的内容和出处，并将主题、讲稿、文件证据、图片或录音转成可离线播放和导出视频的动画 HTML。
 metadata:
   author: 花叔
-  version: "1.3.1-hiagent.6"
+  version: "1.3.1-hiagent.7"
   upstream: "https://github.com/alchaincyf/huashu-art-motion"
   upstream-revision: "a97c45018d46e950d56d61981138e08f4e092909"
 ---
@@ -19,6 +19,10 @@ metadata:
 按主题选择画面结构。档案调查适合原文与数据并排，黑板推导适合流程和机制，发布会简报适合关键数字，纸本图解适合传统统计解说。文件分析的分镜可以选择整片风格和单镜风格。做解说片时可用下方示范选择构图、动作和转场。
 
 Excel/CSV 使用内嵌 DB-GPT `csv-data-analysis` 的统计引擎，依赖可用的离线 NumPy 和 pandas。PDF 的文本和 Word 的段落、表格可用随包解析器读取。文档数据与内容分析分开，图上数字来自结果，原文引用保留出处。
+
+## 更换背景
+
+按用户描述设置 `background`，可给全片统一的底色，也可按开场、正文和结尾分别选背景。支持纯色、渐变、低对比纹理和本地上传图片。解说的 `spec.json`、混合分镜的 `project.json`、文件分析的 `plan.json` 都能配置。换背景时沿用本次分镜与素材，修改配置后重新生成 HTML。[配置与示例](references/hiagent-runtime.md#动画背景)。
 
 ## 执行
 

@@ -7,7 +7,7 @@ window.attachMotionShots = async function () {
     }
     if (era.motionSpec) {
       const draw = await window.createMotionClip(
-        era.motionSpec, window.MOTION_GRAMMARS[era.id], shotCanvas
+        era.motionSpec, window.MOTION_GRAMMARS[era.id], shotCanvas, era.background
       );
       const last = Math.max(0, era.dur - 1 / era.motionSpec.fps);
       era.draw = (context, time) => {

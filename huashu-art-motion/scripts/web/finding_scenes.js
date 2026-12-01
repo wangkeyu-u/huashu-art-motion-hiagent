@@ -121,10 +121,10 @@
     words(c, data.source, pad, h - pad * .57, w - 2 * pad, 17, color);
   }
 
-  function archive(c, data, t, page) {
+  function archive(c, data, t, page, background) {
     const {w, h, tall, pad} = page;
     const p = {ink:'#2b231e', sub:'#68574c', accent:'#ad2e24', grid:'#d0bda6'};
-    rect(c, 0, 0, w, h, '#d9c8b3');
+    if (!background) rect(c, 0, 0, w, h, '#d9c8b3');
     const band = tall ? w : w * .31;
     rect(c, 0, 0, band, tall ? h * .23 : h, '#30251f');
     const tx = tall ? pad : band + 36, ty = tall ? h * .31 : pad * .78;
@@ -144,15 +144,24 @@
     }
     c.restore();
     const sourceX = tall ? pad : tx;
-    words(c, data.source, sourceX, h - pad * .57, w - sourceX - pad, 17, p.ink);
+    const sourceInk = background ? window.MOTION_BACKGROUND.palette(background, p).ink : p.ink;
+    words(c, data.source, sourceX, h - pad * .57, w - sourceX - pad, 17, sourceInk);
   }
 
-  function chalk(c, data, t, page) {
+  function onBackground(background, original) {
+    const p = window.MOTION_BACKGROUND.palette(background, original);
+    return {...p, grid: PAL.alpha(p.ink, .24)};
+  }
+
+  function chalk(c, data, t, page, background) {
     const {w,h,tall,pad} = page;
-    const p = {ink:'#f3e8cb',sub:'#c2ccb4',accent:'#f1cb6c',grid:'#58695d'};
-    rect(c,0,0,w,h,'#203e32');
-    for (let x=pad; x<w-pad; x+=31) line(c,[x,pad],[x,h-pad],'#285143',.75);
-    for (let y=pad; y<h-pad; y+=31) line(c,[pad,y],[w-pad,y],'#285143',.75);
+    const original = {ink:'#f3e8cb',sub:'#c2ccb4',accent:'#f1cb6c',grid:'#58695d',surface:'#325747'};
+    const p = background ? onBackground(background, original) : original;
+    if (!background) {
+      rect(c,0,0,w,h,'#203e32');
+      for (let x=pad; x<w-pad; x+=31) line(c,[x,pad],[x,h-pad],'#285143',.75);
+      for (let y=pad; y<h-pad; y+=31) line(c,[pad,y],[w-pad,y],'#285143',.75);
+    }
     words(c,data.title,pad,pad * .68,w-pad*2,63,p.ink,{family:'LXGWWenKai-500',lines:2});
     line(c,[pad,h*.25],[pad + (w-pad*2)*ease(t*2.7),h*.25-2],p.accent,2);
     if (data.kind === 'chart') {
@@ -165,7 +174,7 @@
         const step = (w-pad*2)/phrases.length;
         const x = pad + i*step, y=h*.36, reveal=ease((t-.26-i*.23)*2);
         c.save(); c.globalAlpha = reveal;
-        rect(c,x,y,step*.81,tall?86:72,'#325747');
+        rect(c,x,y,step*.81,tall?86:72,p.surface);
         words(c,part,x+12,y+15,step*.81-24,31,p.ink,{family:'LXGWWenKai-500',lines:2});
         if (i+1<phrases.length) {
           const start=x+step*.83, end=x+step*.96;
@@ -182,10 +191,11 @@
     footer(c,data,page,p.sub);
   }
 
-  function keynote(c, data, t, page) {
+  function keynote(c, data, t, page, background) {
     const {w,h,tall,pad} = page;
-    const p = {ink:'#ecf5fe',sub:'#afc2d6',accent:'#71d9fc',grid:'#374d64'};
-    rect(c,0,0,w,h,'#101c2d');
+    const original = {ink:'#ecf5fe',sub:'#afc2d6',accent:'#71d9fc',grid:'#374d64',surface:'#192b43'};
+    const p = background ? onBackground(background, original) : original;
+    if (!background) rect(c,0,0,w,h,'#101c2d');
     rect(c,pad,pad*.8,6,34,p.accent);
     words(c,data.title,pad+24,pad*.76,w-pad*2-24,53,p.ink,{lines:2});
     const right = tall ? pad : w*.43;
@@ -199,7 +209,7 @@
       words(c,formats.format(focus.value),pad,numY,(tall ? w-pad : right)-pad-16,tall?100:120,p.accent,{family:numbers});
       words(c,focus.label,pad,numY+(tall?114:145), (tall ? w - pad : right) - pad-16,24,p.ink);
       c.restore();
-      rect(c,right-16,graphTop-28,panelWidth+18,h*.80-graphTop+70,'#192b43');
+      rect(c,right-16,graphTop-28,panelWidth+18,h*.80-graphTop+70,p.surface);
       chart(c,data,{x:right,y:graphTop,w:panelWidth-12,h:h*.76-graphTop},t,p);
     } else {
       const y=h*.33+slide(t);
@@ -213,9 +223,9 @@
 
   const artists = {archive, chalk, keynote};
   window.makeFindingScene = function (style, data) {
-    return {draw(c, time) {
+    return {draw(c, time, filmTime, images, previous, background) {
       c.save();
-      try { artists[style](c, data, Math.max(0,time), artboard(c)); }
+      try { artists[style](c, data, Math.max(0,time), artboard(c), background); }
       finally { c.restore(); }
     }};
   };
