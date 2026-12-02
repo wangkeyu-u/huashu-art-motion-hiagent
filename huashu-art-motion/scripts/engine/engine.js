@@ -225,7 +225,10 @@ function drawEra(c, e, t, prev, punchFrom, noCounter) {
   const lt = t - e.t0;
   c.save();
   c.clearRect(0, 0, W, H);
-  if (e.background) window.MOTION_BACKGROUND.draw(c, e.background, IMG[e.background.asset], W, H);
+  if (e.background) {
+    const duration = e.dur ?? e.eighths * EIGHTH;
+    window.MOTION_BACKGROUND.draw(c, e.background, IMG[e.background.asset], W, H, lt / duration);
+  }
   // 拍点镜头冲击（只作用于场景层，年份牌不缩放）：s(k)=1+0.03·(1-k/20)^1.5，k=转场开始后的帧数
   // 冲击跟「正在进来的那一段」的转场起点走：转场期间旧段也一起放大（原片拍点那一帧整屏都在冲）
   const pe = punchFrom || e;

@@ -67,7 +67,7 @@ return {
     const tH = titles.length ? Math.max(...titles.map(z => z.lines.length * z.size * 1.25)) : 0;
     const titleY = yTop + (ctx.portrait ? 170 : 130) * u;
     let y = titles.length ? titleY + tH : yTop + 90 * u;
-    let eqSz = (ctx.portrait ? 72 : 66) * u;
+    let eqSz = (ctx.portrait ? 82 : 84) * u;
     for (const q of ctx.of('equation')) { const tk = q.data && q.data.tokens ? q.data.tokens : toks(q.text || ''), w = widthT(g, tk, eqSz) + 60 * u; if (w > W - 2 * pad) eqSz *= (W - 2 * pad) / w; }
     const eqY = y + eqSz * (titles.length ? 1.15 : 0.9);
     if (hasEq) y = eqY + eqSz * 0.6;
@@ -128,7 +128,13 @@ return {
         const one = (tok, x, a, cl) => { if (a <= 0) return; c.save(); c.globalAlpha *= a; withFont(tok, t2 => DG.math(c, [{ ...t2, col: cl }], x, L.eqY, sz, { p: 1, align: 'left' })); c.restore(); };
         old.forEach((ot, j) => { if (!used.has(j)) { c.save(); c.translate(0, -30 * u * p); one(ot, xo + Lo[j].x, 1 - clamp(p * 1.6), ot.col || INK); c.restore(); } });   // 对不上的旧符号：淡出上移
         tk.forEach((nt, i) => { const j = from[i];
-          if (j >= 0) one(nt, lerp(xo + Lo[j].x, x0 + Ln[i].x, p), 1, DG.mix(old[j].col || INK, nt.col || INK, p));    // 同名符号：移到新位置，颜色插值
+          if (j >= 0) {
+            const start = xo + Lo[j].x, end = x0 + Ln[i].x;
+            // Crossing symbols travel on shallow opposing arcs to keep their identity visible.
+            const lift = Math.sin(p * Math.PI) * clamp((end - start) / (3 * sz), -1, 1) * sz * .26;
+            c.save(); c.translate(0, -lift);
+            one(nt, lerp(start, end, p), 1, DG.mix(old[j].col || INK, nt.col || INK, p)); c.restore();
+          }
           else { c.save(); c.translate(0, 30 * u * (1 - p)); one(nt, x0 + Ln[i].x, clamp((p - 0.35) / 0.65), nt.col || INK); c.restore(); } });   // 新符号：淡入
       }
       if (Ln.length) eqBox = { x: x0 - 20 * u, y: L.eqY - sz * 0.95, w: tot + 40 * u, h: sz * 1.35 };
@@ -139,6 +145,15 @@ return {
       const l0 = L.lines[0];
       if (ctx.lt(t, l0.q.at) > 0) {
         const ap = MO.smooth(ctx.p(t, l0.q.at, 0.6)), lw = 3 * u;
+        c.save(); c.globalAlpha *= ap * .15; c.lineWidth = 1.5 * u; c.strokeStyle = M.GREY_B;
+        c.beginPath();
+        for (let k = 0; k <= 8; k++) {
+          const x = P.x + P.w * k / 8; c.moveTo(x, P.y); c.lineTo(x, P.y + P.h);
+        }
+        for (let k = 0; k <= 4; k++) {
+          const y = P.y + P.h * k / 4; c.moveTo(P.x, y); c.lineTo(P.x + P.w, y);
+        }
+        c.stroke(); c.restore();
         c.save(); c.strokeStyle = M.GREY_B; c.lineWidth = lw; c.lineCap = 'round';
         c.beginPath(); c.moveTo(P.x, P.Y(0)); c.lineTo(P.x + P.w * ap, P.Y(0)); c.moveTo(P.x, P.y + P.h); c.lineTo(P.x, P.y + P.h - P.h * ap); c.stroke();
         c.globalAlpha = ap; for (let kk = 1; kk <= 4; kk++) { const xx = P.x + P.w * kk / 4; c.beginPath(); c.moveTo(xx, P.Y(0) - 8 * u); c.lineTo(xx, P.Y(0) + 8 * u); c.stroke(); }
@@ -149,10 +164,18 @@ return {
         if (j === 0) {
           const cp = MO.smooth(ctx.p(t, l.q.at + 0.5, l.q.dur || 1.4));
           if (cp > 0) { const cum = DG.cum(l.scr); c.strokeStyle = lc; const tip = DG.drawPartial(c, l.scr, cum, cum[cum.length - 1] * cp);
-            if (cp < 1) DG.neuron(c, tip[0], tip[1], 10 * u, 1, { fill: lc, stroke: INK, lw: 2 * u }); }
+            if (cp < 1) {
+              c.save(); c.globalAlpha *= .55; c.setLineDash([5 * u, 7 * u]); c.lineWidth = 2 * u;
+              c.beginPath(); c.moveTo(P.x, tip[1]); c.lineTo(tip[0], tip[1]); c.lineTo(tip[0], P.Y(0)); c.stroke(); c.restore();
+              DG.neuron(c, tip[0], tip[1], 10 * u, 1, { fill: lc, stroke: INK, lw: 2 * u });
+            } }
           label(c, l, MO.smooth(MO.seg(cp, 0.8, 1)), lc, u);
         } else {
           const pv = L.lines[j - 1], p = MO.smooth(ctx.p(t, l.q.at, l.q.dur || 1.5)), pc = col(pv.d.color) || M.BLUE_C;
+          if (p > 0 && p < 1) {
+            c.save(); c.globalAlpha *= .4 * Math.sin(Math.PI * p); c.strokeStyle = pc; c.lineWidth = 2 * u; c.setLineDash([7 * u, 9 * u]);
+            c.beginPath(); pv.scr.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); c.restore();
+          }
           const pts = DG.morph(pv.rs, l.rs, p); c.strokeStyle = DG.mix(pc, lc, p); c.beginPath(); pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke();
           label(c, pv, 1 - clamp(p * 2), pc, u); label(c, l, clamp(p * 2 - 1), lc, u);
         }

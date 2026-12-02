@@ -3,7 +3,7 @@ name: huashu-art-motion
 description: 在 HiAgent 用代码制作产品演示、口播解说、动态图表和文件分析动画。使用 DB-GPT 分析 Excel、CSV，读取 PDF 与 Word 的内容和出处，并将主题、讲稿、文件证据、图片或录音转成可离线播放和导出视频的动画 HTML。
 metadata:
   author: 花叔
-  version: "1.3.1-hiagent.8"
+  version: "1.3.1-hiagent.9"
   upstream: "https://github.com/alchaincyf/huashu-art-motion"
   upstream-revision: "a97c45018d46e950d56d61981138e08f4e092909"
 ---
@@ -16,7 +16,7 @@ metadata:
 
 先按[离线文件分析](references/file-analysis.md)运行 `scripts/analyze_input.py`，读取统计摘要和证据。如果用户只要分析，就按问题解释结论并列出对应的工作表、页码或段落。如果用户要动画，先核对数据口径和原文，再用 `scripts/animate_findings.py` 将选中的图表和摘录送进时间轴。两条路径都用本地附件。
 
-按主题选择画面结构。档案调查适合原文与数据并排，黑板推导适合流程和机制，发布会简报适合关键数字，纸本图解适合传统统计解说。文件分析的分镜可以选择整片风格和单镜风格。做解说片时可用下方示范选择构图、动作和转场。
+按每一镜要解释的问题选构图。原文搭配现场照片时用档案调查，在照片主体对侧排标题和摘句。有先后关系的原文用黑板推导，把连续原文里的短语写进 `beats`，随讲解逐步点亮。需要观众记住峰值或末值时用发布会简报。需要读清类别和数值时用纸本图解。整片可以统一风格，也可以在叙事转折处更换。随包[《夜读》分镜](examples/night-reading/plan.json)能直接重建为四种构图的本地样片。
 
 表格优先用内嵌 DB-GPT `csv-data-analysis`。沙箱缺少 NumPy/pandas 时，自动用随包读取器完成基础统计和指定分组的求和、均值。根据输出的 `engines` 说明实际分析方式；`status: partial` 时指出未读到的页或表。PDF 的文本和 Word 的段落、表格可用随包解析器读取。文档数据与内容分析分开，图上数字来自结果，原文引用保留出处。
 
@@ -34,7 +34,7 @@ metadata:
 
 ## 解说样片
 
-[解说示范入口](references/offline-showcases.md)列有七种样片。用 `--showcase` 加示范名生成可离线播放的 HTML。
+[解说示范入口](references/offline-showcases.md)列有七种样片。用 `--spec` 构建对应示例 JSON，查看当前模板生成的真实画面；用 `--showcase` 查看原版手写参考片。
 
 ## 选制作路线
 

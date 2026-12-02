@@ -1,0 +1,9 @@
+{
+  "title": "夜读 · 闭馆前的四小时",
+  "shots": [
+    {"style":"archive", "source":"S2", "title":"夜读", "quote":"天黑以后，临街的窗一扇扇亮起。有人推门进来，把一天的最后一小时留给一本书。", "background":{"type":"image","path":"夜读书窗.jpg","opacity":0.04,"focus":[0.73,0.61],"zoom":[1,1.09]}, "duration":6},
+    {"style":"keynote", "source":"S1", "title":"晚七点，入馆达到峰值", "chart":"grouped", "column":"时段", "unit":"人次", "duration":4},
+    {"style":"editorial", "source":"S1", "title":"读者把夜晚留在哪里？", "chart":"groups", "column":"空间", "unit":"人次", "duration":4},
+    {"style":"chalk", "source":"S3", "title":"观察手记", "quote":"听见推门声，抬头看座位，再记下到馆时段。", "beats":["听见推门声","抬头看座位","再记下到馆时段"], "duration":5}
+  ]
+}

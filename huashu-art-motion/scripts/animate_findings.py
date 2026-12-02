@@ -13,6 +13,8 @@ from build_html import WEB, build, json_for_script, read_object
 
 THEME = {"name": "paper", "accent": "#a3422d", "accent2": "#326751"}
 STYLES = {"editorial": "纸本图解", "archive": "档案调查", "chalk": "黑板推导", "keynote": "发布会简报"}
+ENTRANCES = {"archive": ("pageTurn", .52), "chalk": ("push", .42),
+             "keynote": ("blurPush", .48), "editorial": ("slidePush", .44)}
 
 
 def compact(value):
@@ -84,12 +86,16 @@ def chart_spec(shot, source, duration):
     kind = "line" if chart == "trend" else "bar"
     measurement = compact(shot.get("unit", ""))
     data = {
-        "title": title, "unit": f"{unit}（{measurement}）" if measurement else unit,
+        "title": title, "unit": f"{unit}（{measurement}）" if measurement and not unit.startswith(measurement) else unit,
         "source": f"来源：{label_source(source)}",
         "chart": kind, "decimals": 0 if chart in ("categories", "distribution") else 2,
         "series": [{"label": str(label), "value": value} for label, value in zip(labels, values)],
     }
-    step = min(.65, duration * .58 / len(values))
+    if chart in ("grouped", "groups", "categories"):
+        data["layout"] = "ranking"
+    if all(float(value).is_integer() for value in values):
+        data["decimals"] = 0
+    step = min(1.4, duration * .42 / max(1, len(values) - 1))
     if kind == "line":
         cues = [{"at": .45, "kind": "line", "dur": round(duration * .52, 3)}]
     else:
@@ -155,6 +161,8 @@ def suggest(evidence, max_shots=4):
                     quotes.append((rank, {"source": source["id"], "quote": quote}))
         quotes.sort(key=lambda pair: pair[0], reverse=True)
         ranked = [shot for _, shot in quotes]
+        for shot in ranked:
+            shot["duration"] = min(12, max(4, round(1.0 + len(shot["quote"]) / 7.5, 1)))
         choices.append(primary[:1] + ranked[:1] + primary[1:] + ranked[1:] + extra)
     shots = []
     for index in range(max(map(len, choices), default=0)):
@@ -217,6 +225,7 @@ def project_for(plan, sources, scratch, style_override=None):
     preferred = style_override or plan.get("style", "auto")
     main_style = default_style(shots) if preferred == "auto" else preferred
     styled = []
+    previous_style = None
     for index, shot in enumerate(shots, start=1):
         source_id = shot.get("source")
         if not isinstance(source_id, str) or source_id not in by_id:
@@ -227,7 +236,7 @@ def project_for(plan, sources, scratch, style_override=None):
             raise ValueError(f"第 {index} 镜的时长请使用 2–12 秒")
         if sum(key in shot for key in ("chart", "quote", "overview")) != 1:
             raise ValueError(f"第 {index} 镜需要一个 chart、quote 或 overview")
-        style = main_style if style_override is not None else shot.get("style", main_style)
+        style = main_style if style_override not in (None, "auto") else shot.get("style", main_style)
         if not isinstance(style, str) or style not in STYLES:
             raise ValueError(f"风格 {style} 无效，可用：{', '.join(STYLES)}")
         spec = chart_spec(shot, source, duration) if "chart" in shot else text_spec(shot, source, duration)
@@ -239,13 +248,21 @@ def project_for(plan, sources, scratch, style_override=None):
         else:
             scene = f"finding_{index}"
             data = scene_data(shot, source, spec)
+            data["duration"] = duration
             styled.append(f"window.SCENES.{scene} = window.makeFindingScene({json_for_script(style)}, {json_for_script(data)});")
             era = {"scene": scene, "script": "findings.js", "duration": duration}
         era["chapter"] = f"{STYLES[style]} · {compact(title)}"
         if "background" in shot:
             era["background"] = shot["background"]
         if index > 1:
-            era["transition"] = {"type": "crossfade", "dur": .22, "punch": False}
+            previous = shots[index - 2]
+            same_chart = "chart" in shot and "chart" in previous and shot["source"] == previous["source"]
+            effect, length = ENTRANCES[style]
+            default = None if same_chart and previous_style == style else {"type": effect, "dur": length, "punch": False}
+            transition = shot.get("transition", plan.get("transition", default))
+            if transition is not None:
+                era["transition"] = transition
+        previous_style = style
         project["shots"].append(era)
     if styled:
         runtime = (WEB / "finding_scenes.js").read_text(encoding="utf-8")

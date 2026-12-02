@@ -44,6 +44,69 @@ const fmtv = (d, v) => {
     ? v.toExponential(2) : TY.fmt(v, decimals);
   return (d.prefix || '') + label + (d.suffix || '');
 };
+
+// Ranked comparisons keep the category, its exact value and its signed bar on the same row.
+function rankingLayout(c, ctx, series) {
+  const {W, H, u, safe, portrait, data} = ctx;
+  const left = safe.left + W * .057, right = W - safe.right - W * .057;
+  const top = safe.top + H * .071, foot = H - safe.bottom - H * .096;
+  const width = right - left;
+  const titleWidth = portrait ? width : width * .35;
+  const heading = TY.fit(c, data.title || '', titleWidth, (portrait ? 82 : 97) * u,
+    'NotoSerifSC', {maxLines: portrait ? 2 : 4, balance: true});
+  const metric = TY.fit(c, data.unit || '', titleWidth, 31 * u, 'PuHui-Medium', {maxLines:2});
+  const col = portrait ? left : left + width * .414;
+  const chartTop = portrait ? top + heading.size*heading.lines.length*1.12 + metric.size*metric.lines.length*1.2 + 98*u : top + 32*u;
+  const rowH = (foot - chartTop - 39*u) / series.length;
+  const lo = Math.min(0,...series.map(s=>s.value)), hi = Math.max(0,...series.map(s=>s.value));
+  const x = CH.lin(lo, hi===lo ? lo+1 : hi, col, right);
+  const byIndex = new Map();
+  for (const cue of ctx.of('bar')) {
+    if (cue.data?.index != null) for (const i of [].concat(cue.data.index)) byIndex.set(i,cue);
+  }
+  const first = ctx.of('bar')[0] || {at:0};
+  const rows = series.map((s,i)=>{
+    const cue = byIndex.get(i), at = cue ? cue.at : first.at + i*Math.min(.12,.6/series.length);
+    const size = Math.max(10*u,Math.min(rowH*.31,(portrait?62:81)*u));
+    const numeric = TY.fit(c,fmtv(data,s.value),(right-col)*.39,size,'RobotoCondensed',{maxLines:1});
+    const caption = TY.fit(c,String(s.label ?? ''),(right-col)*.58,Math.min(size,38*u),'PuHui-Medium',{maxLines:2});
+    return {at,dur:(cue || first).dur || .65,numeric,caption,y:chartTop+i*rowH,end:x(s.value),
+      ink:s.color || (s.value===hi && hi>0 ? (data.colors?.accent || RED) : L.col.main)};
+  });
+  return {left,right,top,foot,titleWidth,heading,metric,col,rowH,rows,zero:x(0),width};
+}
+
+function ranking(c,t,ctx,r) {
+  const {H,u,data} = ctx;
+  function lines(block,x,y,color,family,right=false) {
+    c.fillStyle=color; c.font=block.size+'px "'+family+'"'; c.textAlign=right?'right':'left';
+    block.lines.forEach((line,i)=>c.fillText(line,x,y+i*block.size*1.12));
+  }
+  c.save(); c.textBaseline='top';
+  c.fillStyle=GRID; c.fillRect(r.left,r.top,r.width,2*u);
+  c.fillStyle=RED; c.fillRect(r.left,r.top,100*u*MO.quintOut(ctx.p(t,0,.45)),6*u);
+  const titleY=r.top+24*u, intro=MO.quintOut(ctx.p(t,0,.54));
+  c.save();c.globalAlpha=intro;
+  lines(r.heading,r.left,titleY+(1-intro)*12*u,INK,'NotoSerifSC');
+  lines(r.metric,r.left,titleY+r.heading.size*r.heading.lines.length*1.12+16*u,SUB,'PuHui-Medium');
+  c.restore();
+  for(const row of r.rows) {
+    const p=MO.quintOut(ctx.p(t,row.at,row.dur)), h=r.rowH;
+    if(p<=0) continue;
+    const barY=row.y+h*.71;
+    c.save();c.globalAlpha=p;
+    lines(row.caption,r.col,row.y+h*.08,INK,'PuHui-Medium');
+    lines(row.numeric,r.right,row.y+h*.04,row.ink,'RobotoCondensed',true);
+    c.fillStyle=GRID;c.fillRect(r.col,barY,r.right-r.col,2*u);
+    const end=lerp(r.zero,row.end,p);
+    c.fillStyle=row.ink;c.fillRect(Math.min(r.zero,end),barY,Math.abs(end-r.zero),Math.max(2*u,Math.min(16*u,h*.083)));
+    c.fillStyle=INK;c.fillRect(r.zero-u,barY-3*u,2*u,Math.min(24*u,h*.12));
+    c.restore();
+  }
+  c.fillStyle=GRID;c.fillRect(r.left,r.foot,r.width,1.4*u);
+  lines(L.srcF,r.left,r.foot+Math.min(14*u,(H-r.foot)*.15),P.src,'PuHui-Medium');
+  c.restore();
+}
 return {
   fonts: ['PuHui-Medium', 'PuHui-Bold'],
   safe: true,
@@ -103,6 +166,10 @@ return {
       every: category ? 1 : Math.max(1, Math.ceil(n / (ctx.portrait ? 6 : 10))) };
     const main = (d.colors && d.colors.main) || (kind === 'bar' ? P.bar : RED);
     L.col = { main, accent: (d.colors && d.colors.accent) || main, dim: (d.colors && d.colors.dim) || P.dim };
+    if (d.layout === 'ranking' && kind === 'bar' && !ctx.alpha && !d.badge &&
+        !ctx.of('number','highlight').length && !ctx.safe.fill) {
+      L.ranking = rankingLayout(c,ctx,S);
+    }
     const up = P.dark != null ? (P.dark ? '#FF4B3E' : '#E3120B') : RED;   // 涨跌是语义色：用了全片色板（accent 未必是红）也照旧红绿
     L.updown = d.upDown === 'us' ? ['#1B9E5A', up] : [up, '#1B9E5A'];
   },
@@ -112,6 +179,7 @@ return {
     const { W, H, u, data: d } = ctx, { m, F, yS, xs, S, kind } = L, fs = ctx.portrait ? 1.2 : 1;   // 竖屏在手机上看：小字放大两成
     const qt = ctx.of('title')[0] || { at: 0 }, lt = ctx.lt(t, qt.at);
     if (ctx.defaultBackground) { c.fillStyle = P.bg; c.fillRect(0, 0, W, H); }
+    if (L.ranking) { ranking(c,lt,ctx,L.ranking); return; }
     // ---- 版式：顶红线 → 小旗 → 标题 → 副标题（单位/口径）→ 来源 → 角标 ----
     if (lt > 0) {
       const p = MO.quintOut(MO.seg(lt, 0, 0.45));
@@ -129,6 +197,15 @@ return {
     // ---- 坐标系（版式之后 0.25s） ----
     const qd = ctx.of('bar', 'line', 'candle')[0] || { at: qt.at + 0.75 }, gStart = Math.min(qt.at + 0.25, qd.at - 0.4);
     const gp = MO.seg(ctx.lt(t, gStart), 0, 0.6);
+    // Sweep a proofreader's mark behind the column as the authored highlight lands.
+    const focusCue = ctx.of('highlight')[0], focusAt = focusCue?.data?.index ?? d.highlight?.index ?? S.length-1;
+    if (kind === 'bar' && focusCue && xs[focusAt] != null && t >= focusCue.at) {
+      const reveal = MO.quintOut(ctx.p(t,focusCue.at,.38)), width = L.slot*.82;
+      c.save(); c.globalAlpha = .09*reveal; c.fillStyle = RED;
+      c.fillRect(xs[focusAt]-width/2,F.y,width,F.h*reveal);
+      c.globalAlpha=.75*reveal;c.fillRect(xs[focusAt]-width/2,F.y,width,2*u);
+      c.restore();
+    }
     const fmtTick = v => v && Math.abs(v) < 1e-6 ? v.toExponential(2) : TY.fmt(v, L.tdec);
     CH.grid(c, F, L.ticks, yS, gp, { col: GRID, zeroCol: L.zeroBased ? INK : GRID, font: `400 ${28 * u * fs}px ${NUM}`, labelCol: P.tick, side: 'right', lw: 1.5 * u, zeroLw: 3 * u, fmt: fmtTick, labelDy: -10 * u });
     const qh0 = ctx.of('highlight')[0], hi0 = qh0 ? (qh0.data && qh0.data.index != null ? qh0.data.index : (d.highlight && d.highlight.index != null ? d.highlight.index : S.length - 1)) : -1;

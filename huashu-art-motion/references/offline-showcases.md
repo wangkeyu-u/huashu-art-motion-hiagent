@@ -16,6 +16,23 @@ python3 "<skill>/scripts/build_html.py" --showcase y1_kurzgesagt --out "<产物�
 | `t2_keynote_ui` | 发布会 |
 | `t3_finance_chart` | 财经图表 |
 
+要比较当前可编辑模板，用普通构建入口运行同名 JSON，例如：
+
+```bash
+python3 "<skill>/scripts/build_html.py" --spec "<skill>/scripts/engine/examples/y2_vox.json" --out "剪报.html"
+```
+
+## 四种文件分析风格的同题样片
+
+《夜读》用同一份客流表、两段观察手记和一张随包照片生成 19 秒短片。数据和手记是演示材料，照片为 AI 生成的场景示意。进入 Skill 目录后运行：
+
+```bash
+python3 scripts/analyze_input.py "examples/night-reading/夜读客流（示例）.csv" "examples/night-reading/观察手记（示例）.txt" --group-by 时段 --metric 人次 --out-dir evidence
+python3 scripts/animate_findings.py evidence/analysis.json --plan examples/night-reading/plan.json --out 夜读.html
+```
+
+第一镜用照片引入原文，第二镜突出入馆峰值，第三镜比较两个空间，末镜逐步呈现观察方法。替换成实际附件时，用新生成的证据编号、指标或原文更新分镜。
+
 样片可在支持的浏览器编码为视频。另附讲解员参考工程 `scripts/engine/reference_films/spacex/`，使用时需补齐素材和音轨。
 
 ## 选画法

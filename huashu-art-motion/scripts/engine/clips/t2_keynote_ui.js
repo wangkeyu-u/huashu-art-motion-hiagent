@@ -123,9 +123,21 @@ return {
     // ---- 底：光斑（只依赖片段时间，连续） ----
     let bd = null;
     const covered = slides.some(s => s.full && t >= s.start + (s.panIn ? s.panDur || MO.PULSE.pan : 0) - 1e-6 && t < s.next - 1e-6);   // 满幅截图整屏盖住时不画光斑底（省 2/3 的渲染时间）
-    if (ctx.defaultBackground && !covered && T.pal) {                  // 全片色板：平涂底＋极轻暗角
-      c.drawImage(PAINT.cached('clip_t2flat_' + T.pal.bg + W + 'x' + H, W, H, g => { g.fillStyle = T.pal.bg; g.fillRect(0, 0, W, H);
-        const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.7); vg.addColorStop(0, `rgba(${T.vig},0)`); vg.addColorStop(1, `rgba(${T.vig},0.08)`); g.fillStyle = vg; g.fillRect(0, 0, W, H); }), 0, 0);
+    if (ctx.defaultBackground && !covered && T.pal) {
+      const pal = T.pal;
+      c.drawImage(PAINT.cached(['clip_t2stage', W, H, pal.bg, pal.accent, pal.accent2].join('_'), W, H, g => {
+        g.fillStyle = pal.bg; g.fillRect(0, 0, W, H);
+        // Two long, grazing lights shape the back wall. A shallow floor reflection grounds the cards.
+        for (const [x, y, sx, sy, color, alpha] of [
+          [.16, .68, .64, .53, pal.accent2, .24], [.88, .42, .49, .57, pal.accent, .20],
+          [.5, .86, .51, .065, pal.accent2, .33]
+        ]) {
+          g.save(); g.translate(W * x, H * y); g.scale(W * sx, H * sy);
+          const light = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+          light.addColorStop(0, PAL.alpha(color, alpha)); light.addColorStop(.46, PAL.alpha(color, alpha * .45));
+          light.addColorStop(1, PAL.alpha(color, 0)); g.fillStyle = light; g.fillRect(-1, -1, 2, 2); g.restore();
+        }
+      }), 0, 0);
     } else if (ctx.defaultBackground && !covered) {
       const bgc = UI.scratch('clip_t2bg', W, H), g = bgc.getContext('2d'); g.clearRect(0, 0, W, H);   // 先清空：不清的话上一帧的残留会透过半透明边缘，同一时刻先后渲出来差 1 个色阶（qa 确定性 ✗）
       UI.mesh(g, t, { base: '#050508', blobs: BL, blur: 90, scale: 0.25, grain: 0.035, key: 'clip_t2mesh' });
@@ -257,6 +269,12 @@ function drawCard(c, cd, i, t, leave, ctx, bd, geo, key) {
   if (T.pal && !ctx.alpha) { g.fillStyle = T.pal.surface; g.beginPath(); g.roundRect(pad, pad, Bw, Bh, 34 * u); g.fill(); g.strokeStyle = PAL.alpha(T.pal.sub, 0.3); g.lineWidth = 1.5; g.stroke(); }   // 全片色板：实色卡片，不是毛玻璃
   else UI.glass(g, { x: pad, y: pad, w: Bw, h: Bh, r: 34 * u, bd, sample: { x: cx - sw / 2, y: cy - sh / 2, w: sw, h: sh }, tint: ctx.alpha ? 0.08 : 0.075, stroke: 0.22, light: 0.14, shadow: false });
   g.save(); g.translate(pad, pad);
+  // A lit bevel sits inside the card edge, clear of the screenshot and its annotations.
+  const bevel = g.createLinearGradient(0, 0, Bw * .78, Bh);
+  bevel.addColorStop(0, PAL.alpha(acc, .88)); bevel.addColorStop(.36, T.frame);
+  bevel.addColorStop(.68, T.rule); bevel.addColorStop(1, PAL.alpha(acc, .55));
+  g.beginPath(); g.roundRect(2 * u, 2 * u, Bw - 4 * u, Bh - 4 * u, 32 * u);
+  g.strokeStyle = bevel; g.lineWidth = 3 * u; g.stroke();
   if (cd.im) imgContent(g, cd, Bw, Bh, t, ctx, acc); else featContent(g, cd, Bw, Bh, lt, t, ctx, acc);
   if (!T.pal) UI.sheen(g, UI.rrPath(0, 0, Bw, Bh, 34 * u), MO.seg(lt, 0.4, 1.2), { x0: 0, x1: Bw, width: 120 * u, angle: -0.35, alpha: 0.16 });   // 光扫过整张卡（入场后 0.4s）
   g.restore();

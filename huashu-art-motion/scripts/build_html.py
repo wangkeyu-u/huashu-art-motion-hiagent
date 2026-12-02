@@ -99,7 +99,7 @@ def background_config(raw, base, encode_image, field):
     kind = raw.get("type")
     fields = {
         "solid": {"color"}, "linear": {"colors", "angle"}, "radial": {"colors"},
-        "image": {"path", "scrim", "opacity"},
+        "image": {"path", "scrim", "opacity", "focus", "zoom"},
     }
     if not isinstance(kind, str) or kind not in fields:
         raise ValueError(f"{field}.type 可用 solid、linear、radial、image")
@@ -127,6 +127,14 @@ def background_config(raw, base, encode_image, field):
         opacity = raw.get("opacity", .72)
         if type(opacity) not in (int, float) or not 0 <= opacity <= 1:
             raise ValueError(f"{field}.opacity 必须介于 0 和 1")
+        for key, lower, upper in (("focus", 0, 1), ("zoom", 1, 8)):
+            if key not in raw:
+                continue
+            pair = raw[key]
+            if (not isinstance(pair, list) or len(pair) != 2 or
+                    any(type(v) not in (float, int) or not lower <= v <= upper for v in pair)):
+                raise ValueError(f"{field}.{key} 需要两个 {lower}–{upper} 范围内的数")
+            bg[key] = pair
         bg.update(
             scrim=color(raw.get("scrim", "#101827")), opacity=opacity,
             asset=encode_image(project_path(base, raw.get("path"), f"{field}.path")),

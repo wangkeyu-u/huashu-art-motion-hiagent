@@ -122,6 +122,10 @@ function drawItem(g, it, t, ctx) {
     let src = fr;
     if (q.data && q.data.halftone) { const hs = PAINT.canvas(Math.round(f.w), Math.round(f.h)); MD.cover(hs.getContext('2d'), fr, { x: 0, y: 0, w: hs.width, h: hs.height, fit: cov ? 'cover' : 'contain', fx: fo[0], fy: fo[1] }); src = CL.halftone('clipimg' + it.seed + (q.frames ? '_' + Math.floor((t - q.at) * (q.fps || 30)) : ''), hs, { cell: 5 * u, contrast: 1.25 }); }
     MD.print(g, src, f.w, f.h, { border: 16 * u, fx: fo[0], fy: fo[1], tape: true, key: q.frames ? null : 'y2print' + it.seed });   // 冲印件：白边、旧纸色、投影、胶带
+    const corner = Math.min(82 * u, w * .13, h * .19);
+    g.save(); g.strokeStyle = C.ink; g.lineWidth = 7 * u;
+    g.beginPath(); g.moveTo(w / 2 - corner, -h / 2 + 5 * u); g.lineTo(w / 2 - 5 * u, -h / 2 + 5 * u); g.lineTo(w / 2 - 5 * u, -h / 2 + corner);
+    g.moveTo(-w / 2 + 5 * u, h / 2 - corner); g.lineTo(-w / 2 + 5 * u, h / 2 - 5 * u); g.lineTo(-w / 2 + corner, h / 2 - 5 * u); g.stroke(); g.restore();
     if (q.text) { const fs = TY.fit(g, q.text, w * 0.8, 40 * u, 'PuHui-Heavy', { maxLines: 1, min: 0.5 });   // 黑底撕边标签压在左下角，12fps 打字
       MD.label(g, q.text, -w / 2 - 14 * u, h / 2 - 34 * u, { t, at: q.at + 0.25, size: fs.size, r: -0.02, bg: C.ink, fg: C.paper }); }
     // 高亮：荧光笔（multiply，一拍二扫过）→ 红笔圈
@@ -139,9 +143,24 @@ function drawItem(g, it, t, ctx) {
     }
   } else {
     const n = Math.ceil(ls(t, q.at) * (it.cps || 13)), title = it.kind === 'title';
+    // A second torn sheet peeks out from under the headline; on notes it becomes a folded corner.
+    if (title) {
+      g.save(); g.translate(-w / 2 + 14 * u, -h / 2 + 15 * u); g.rotate(-.018);
+      CL.tornRect(g, w, h, it.seed + 1, 4 * u); g.fillStyle = C.red; g.fill(); g.restore();
+    }
     CL.shadowed(g, () => { g.fillStyle = title ? C.ink : C.card; g.save(); g.translate(-w / 2, -h / 2); CL.tornRect(g, w, h, it.seed, 3 * u); g.fill(); g.restore(); }, { blur: 10 * u, x: 3 * u, y: 6 * u });
     if (!title) { g.strokeStyle = C.rule; g.lineWidth = 2 * u; for (let y = -h / 2 + 90 * u; y < h / 2; y += it.size * 1.45) { g.beginPath(); g.moveTo(-w / 2, y); g.lineTo(w / 2, y); g.stroke(); }
       g.strokeStyle = C.margin; g.beginPath(); g.moveTo(-w / 2, -h / 2 + 56 * u); g.lineTo(w / 2, -h / 2 + 56 * u); g.stroke(); }
+    if (!title) {
+      const fold = Math.min(38 * u, w * .13, h * .18);
+      g.save(); g.translate(w / 2, -h / 2);
+      g.beginPath(); g.moveTo(-fold, 0); g.lineTo(0, fold); g.lineTo(-fold, fold); g.closePath();
+      const curl = g.createLinearGradient(-fold, fold, 0, 0);
+      curl.addColorStop(0, C.card); curl.addColorStop(.75, C.margin); curl.addColorStop(1, C.card);
+      g.fillStyle = curl; g.fill(); g.restore();
+      // Pin to the actual message card, so the mark travels with the evidence during a pan.
+      CL.pin(g, -w / 2 + 32 * u, -h / 2 + 28 * u, C.red);
+    }
     g.fillStyle = title ? C.paper : C.ink; g.font = `${it.size}px ${title ? BOLD : TXT}`; g.textBaseline = 'alphabetic';
     let k = 0; it.lines.forEach((ln, li) => { let x = -w / 2 + (title ? 40 : 55) * u; const y = -h / 2 + (title ? 25 * u : 70 * u) + (li + 1) * it.size * 1.3;
       for (const ch of ln) { if (k < n) g.fillText(ch, x, y); x += g.measureText(ch).width; k++; } });

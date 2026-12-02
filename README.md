@@ -12,6 +12,8 @@ The runtime is designed for network-restricted sandboxes. HTML output embeds its
 
 Set a background for the whole video or for individual shots. Use a solid color, a gradient, a texture, or an uploaded image. See [background examples](huashu-art-motion/references/hiagent-runtime.md#动画背景).
 
+The bundled 19-second **Night Reading** example turns one CSV, two field notes and a fictional library photograph into four scenes. It demonstrates photo framing, a data keynote, a ranked comparison and a timed chalkboard explanation. [Build the offline sample](huashu-art-motion/references/offline-showcases.md#四种文件分析风格的同题样片).
+
 ## Source
 
 - Skill instructions: [huashu-art-motion/SKILL.md](huashu-art-motion/SKILL.md)

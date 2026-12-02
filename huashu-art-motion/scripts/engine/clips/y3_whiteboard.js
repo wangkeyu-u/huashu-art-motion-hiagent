@@ -92,6 +92,7 @@ function layout(ctx, f) {
       const x = (title ? pad : colT.x) + indent, it = { q, kind: q.kind, x, y0: y - size, lines, size };
       lines.forEach((ln, k) => B.text(ln, x, y + k * size * 1.3, size, { col: INK, rate }));
       g.font = `${size}px "${FONT}"`; it.w = Math.max(...lines.map(l => g.measureText(l).width)); it.y1 = y + (lines.length - 1) * size * 1.3 + size * 0.25;
+      if (title) it.firstW = g.measureText(lines[0] || '').width;
       yT = it.y1 + (title ? 60 : 44) * u * f; items.push(it);
       if (title) yP = Math.max(yP, yT); else lastText = it;
     } else if (q.kind === 'draw') {
@@ -189,7 +190,33 @@ return {
     const { W, H, u } = ctx, cam = CAM.at(keys, t);
     const g = ctx.alpha ? (() => { const b = UI.scratch('clip_y3buf', W, H), x = b.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); return x; })() : c;
     if (ctx.defaultBackground) { c.fillStyle = BOARD; c.fillRect(0, 0, W, H); }
-    g.save(); CAM.apply(g, cam); const { tip, col } = B.draw(g, t); g.restore();
+    g.save(); CAM.apply(g, cam);
+    for (const item of items) {
+      const p = MO.cubicOut(clamp((t - item.q.at) / .55));
+      if (!p) continue;
+      if (item.kind === 'title' && item.lines.length) {
+        // A broad chisel stroke sits under the first line of handwriting.
+        const baseline = item.y0 + item.size, len = item.firstW;
+        g.save(); g.fillStyle = WASH; g.beginPath();
+        g.moveTo(item.x - 7 * u, baseline - item.size * .22);
+        g.lineTo(item.x + len * p, baseline - item.size * .26);
+        g.lineTo(item.x + len * p + 8 * u, baseline + item.size * .06);
+        g.lineTo(item.x - 3 * u, baseline + item.size * .1); g.fill(); g.restore();
+      } else if (item.kind === 'draw') {
+        // The sketched motif lands on a patch of graph paper; its caption remains on the board.
+        const side = item.w, x = item.x, y = item.y0;
+        g.save(); g.translate(x + side / 2, y + side / 2); g.rotate(-.045);
+        g.globalAlpha *= p; g.beginPath(); g.rect(-side * .53, -side * .53, side * 1.06, side * 1.06); g.clip();
+        g.fillStyle = WASH; g.globalAlpha *= .58; g.fillRect(-side, -side, side * 2, side * 2);
+        g.strokeStyle = ORANGE; g.globalAlpha *= .48; g.lineWidth = Math.max(.6, 1.25 * u); g.beginPath();
+        for (let k = -3; k <= 3; k++) {
+          const pos = k * side / 6;
+          g.moveTo(pos, -side); g.lineTo(pos, side); g.moveTo(-side, pos); g.lineTo(side, pos);
+        }
+        g.stroke(); g.restore();
+      }
+    }
+    const { tip, col } = B.draw(g, t); g.restore();
     const pen = penAt(t, cam, tip, ctx);
     if (pen) DG.pen(g, pen[0], pen[1], col || B.penColor(t), Math.sin(t * 7) * 0.03);
     if (ctx.alpha) halo(c, g.canvas, W, H, 'rgba(255,255,255,0.92)', 4 * u);

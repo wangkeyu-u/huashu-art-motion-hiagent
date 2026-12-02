@@ -97,7 +97,7 @@ const T = window.TRANSITIONS = {
   // ④ 罗马→哥特：羊皮纸翻页，卷边从右向左扫过，背面是带淡淡旧画透印的羊皮纸
   pageTurn(c, A, B, p) {
     const e = ease.inOut(p);
-    const band = 260;
+    const band = W * (260 / 1920);
     const x = lerp(W + band, -band * 1.4, e);          // 卷边位置
     c.drawImage(B, 0, 0);
     // 旧页：卷边左侧

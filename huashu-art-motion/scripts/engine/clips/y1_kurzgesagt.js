@@ -141,6 +141,30 @@ function drawLevel(c, k, t, ctx) {
     const breath = 1 + 0.018 * Math.sin(t * 1.7), shape = shapePath(st.shape, cx, cy, R * breath);
     if (!PL) TOON.glow(g, cx, cy, R * 2.4, light(col), 0.28);
     TOON.flat(g, shape, col, dark(col), light(col), [-18 * u, 14 * u], [-6 * u, 5 * u]);
+    if (!L.img && pull > 0) {
+      // The curved edge reads as a cutaway. Leave the centre clear for the concept name.
+      g.save(); g.clip(shape); g.globalAlpha *= pull;
+      const rim = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+      rim.addColorStop(0, light(col)); rim.addColorStop(.45, col); rim.addColorStop(1, dark(col, .62));
+      g.fillStyle = rim; g.fillRect(cx - 1.3 * R, cy - 1.3 * R, 2.6 * R, 2.6 * R);
+      g.translate(cx - R * .33, cy - R * .17); g.rotate(-.4);
+      for (let i = 0; i < 3; i++) {
+        g.strokeStyle = i === 1 ? light(col) : dark(col); g.globalAlpha = pull * (i === 1 ? .64 : .45);
+        g.lineWidth = R * (i === 1 ? .035 : .09); g.beginPath();
+        g.ellipse(0, 0, R * (1.04 + .16 * i), R * (.96 + .16 * i), 0, .03, 2.2); g.stroke();
+      }
+      g.restore();
+    }
+    // A coloured arc at the rim joins each spoke to its matching satellite.
+    for (const node of L.nodes) {
+      const p = MO.cubicOut(clamp(ctx.lt(t, node.q.at) / .6));
+      if (!p || !pull) continue;
+      const angle = Math.atan2(node.y - cy, node.x - cx);
+      const half = Math.min(.27, 1.8 / L.nodes.length);
+      g.save(); g.globalAlpha = p * pull * (hNow && hNow.node !== node ? .38 : .94);
+      g.strokeStyle = node.col; g.lineCap = 'round'; g.lineWidth = 8 * u;
+      g.beginPath(); g.arc(cx, cy, R * 1.23, angle - half, angle - half + 2 * half * p); g.stroke(); g.restore();
+    }
     if (L.img) { g.save(); g.clip(shapePath(st.shape, cx, cy, R * 0.9)); MD.cover(g, L.img, { x: cx - R, y: cy - R, w: 2 * R, h: 2 * R }); g.restore(); }
     if (st.ring) { g.save(); g.globalAlpha = pull; g.strokeStyle = P.ring; g.lineWidth = 6 * u; g.beginPath(); g.ellipse(cx, cy, R * 1.55, R * 0.35, -0.25, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); g.restore(); }
     if (L.center && !L.img) { const f = TY.fitFloor(g, L.center, R * 1.7, 56 * u, 'PuHui-Heavy', { maxLines: 3, floor: 30 * u, balance: true });   // 名字放进中心物里：先缩字号到下限，再折行，再截断

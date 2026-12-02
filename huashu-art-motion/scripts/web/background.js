@@ -50,12 +50,15 @@
     return tile;
   }
 
-  function draw(c, bg, image, w, h) {
+  function draw(c, bg, image, w, h, progress = 0) {
     c.save();
     if (bg.type === 'image') {
       c.fillStyle = bg.scrim;
       c.fillRect(0, 0, w, h);
-      MD.cover(c, image, {w, h});
+      const [fx, fy] = bg.focus || [.5, .5];
+      const [from, to] = bg.zoom || [1, 1];
+      const p = U.clamp(progress);
+      MD.cover(c, image, {w, h, fx, fy, z: U.lerp(from, to, p * p * (3 - 2 * p))});
       c.globalAlpha = bg.opacity;
       c.fillRect(0, 0, w, h);
       c.globalAlpha = 1;

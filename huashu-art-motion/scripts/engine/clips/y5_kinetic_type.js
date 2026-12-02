@@ -84,6 +84,15 @@ function drawPage(c, P, t, ctx) {
   const sub = q.sub, subSz = P.sf ? P.sf.size : 0, subL = P.sf ? P.sf.lines : [];
   const by0 = ctx.safe.top, by1 = H - ctx.safe.bottom - (ctx.portrait && LIST ? 220 * u : 0), cyB = ctx.portrait ? by0 + (by1 - by0) * 0.44 : (by0 + by1) / 2;
   const blockH = lines.length * lh + (sub ? subSz * (0.6 + subL.length * 1.15) : 0), y0 = cyB - blockH / 2 + size * 0.82;
+  const margin = W * .075;
+  const anchored = q.kind === 'point';
+  const alignLine = w => anchored ? margin : (W - w) / 2;
+  // On list pages the headline runs flush left. The accent rule locks the subtitle to the same grid.
+  if (anchored && sub && !ctx.alpha) {
+    const rule = MO.expoOut(clamp((lt - .16) / .48));
+    c.save(); c.fillStyle = accentOf(P.col);
+    c.fillRect(margin, y0 + (lines.length - 1) * lh + subSz * .46, rule * Math.min(W * .25, 3 * subSz), Math.max(2, 7 * u)); c.restore();
+  }
   // 标签（左上）
   let label = q.data && q.data.label;
   if (label) { const lf = TY.fitFloor(c, label, W * (ctx.portrait ? 0.84 : 0.5) - (ctx.portrait ? 80 : 140) * u, (ctx.portrait ? 56 : 52) * u, 'PuHui-Bold', { maxLines: 1, floor: 34 * u }); label = lf.lines[0] || ''; }
@@ -96,7 +105,7 @@ function drawPage(c, P, t, ctx) {
     hiScale = hl > 0 && found ? 1 + 0.06 * MO.settle(hl, 1, 2.5, 6) : 1;                     // 词不在主词里：不刷也不放大（init 里已告警）
     if (hl > 0) lines.forEach((ln, i) => {
       const word = wd || ln, at = ln.indexOf(word); if (at < 0) return;
-      const wPre = TY.width(c, ln.slice(0, at), size), wW = TY.width(c, word, size), wl = TY.width(c, ln, size), x = W / 2 - wl / 2 + wPre, y = y0 + i * lh;
+      const wPre = TY.width(c, ln.slice(0, at), size), wW = TY.width(c, word, size), wl = TY.width(c, ln, size), x = alignLine(wl) + wPre, y = y0 + i * lh;
       const mc = ctx.alpha ? (TP ? TP.accent : '#FF5A36') : TP ? (same(P.col[0], TP.accent) ? TP.accent2 : TP.accent) : (P.col[0] === '#FFD23F' ? '#FF5A36' : '#FFD23F'), mr = [x - 12 * u, y - size * 0.86, wW + 24 * u, size * 1.0, MO.at(hl, 0, 0.3)];
       TY.marker(c, ...mr, mc);
       if (mc.toLowerCase() === fg.toLowerCase()) (knock = knock || []).push({ i, mr });   // 荧光笔和字同色（深蓝页黄字）：笔下面的字反白成底色，不然整个词被涂没
@@ -105,7 +114,11 @@ function drawPage(c, P, t, ctx) {
   // 主词：每行在 at（+0.08s/行）砸进来；数字页从 0 滚到落定
   lines.forEach((ln, i) => {
     let s = ln; if (P.num) { const k = MO.expoOut(clamp(lt / 0.7)); s = (P.nd.prefix || '') + TY.fmt((P.nd.value || 0) * k, P.nd.decimals ?? 0) + (P.nd.suffix || ''); }
-    const w = TY.width(c, s, size), x = W / 2 - w / 2, y = y0 + i * lh;
+    const w = TY.width(c, s, size), x = alignLine(w), y = y0 + i * lh;
+    if (!ctx.alpha && !hq && P.num) {
+      const offset = size * (.024 + .055 * (1 - MO.cubicOut(clamp(lt / .5))));
+      TY.slam(c, s, x + offset, y + offset, lt - i * .08, { size, color: accentOf(P.col), ox: W / 2, oy: y - size * .36 });
+    }
     TY.slam(c, s, x, y, lt - i * 0.08, { size, color: fg, scale: hiScale, ox: W / 2, oy: y - size * 0.36, ...stroke });
     for (const k of (knock || []).filter(k => k.i === i)) {             // 只在荧光笔那块平行四边形里，用底色再砸一遍同一行（和 TY.marker 同一形状）
       const [mx, my, mw, mh, mp] = k.mr, ww = mw * MO.expoOut(clamp(mp)), sk = mh * 0.18;
@@ -115,7 +128,7 @@ function drawPage(c, P, t, ctx) {
   });
   if (sub) subL.forEach((ln, k) => {                                      // 辅句（可两行）；data.key 那个词用强调色
     const sw = TY.width(c, ln, subSz, 'PuHui-Heavy'), sy = y0 + (lines.length - 1) * lh + subSz * (1.7 + k * 1.15), sp = MO.at(lt, 0.35 + k * 0.08, 0.35), so = { size: subSz, fam: 'PuHui-Heavy', color: fg, ...(ctx.alpha ? { stroke: '#111', strokeW: subSz * 0.08 } : {}) };
-    const key = q.data && q.data.key, ki = key ? ln.indexOf(key) : -1, x0 = W / 2 - sw / 2;
+    const key = q.data && q.data.key, ki = key ? ln.indexOf(key) : -1, x0 = alignLine(sw);
     if (ki < 0) return TY.rise(c, ln, x0, sy, sp, so);
     const pre = ln.slice(0, ki), post = ln.slice(ki + key.length), wp = TY.width(c, pre, subSz, 'PuHui-Heavy'), wk = TY.width(c, key, subSz, 'PuHui-Heavy');
     if (pre) TY.rise(c, pre, x0, sy, sp, so); TY.rise(c, key, x0 + wp, sy, sp, { ...so, color: ctx.alpha ? (TP ? TP.accent : '#FFD23F') : accentOf(P.col) }); if (post) TY.rise(c, post, x0 + wp + wk, sy, sp, so);

@@ -9,7 +9,8 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / "huashu-art-motion/scripts"
 sys.path.insert(0, str(SCRIPTS))
 from analyze_input import db_gpt, pandas_module, unreadable_text
-from build_html import build
+from animate_findings import project_for
+from build_html import background_config, build
 from openpyxl import Workbook
 
 
@@ -84,3 +85,17 @@ class OfflineWorkflow(unittest.TestCase):
                    "background":{"type":"image","path":"photo.jpg"}}
         with self.assertRaisesRegex(ValueError, "图片内容"):
             build(project, self.root, None, None)
+
+    def test_photo_framing_and_transition_override(self):
+        bg = {"type":"image", "path":"cover.jpg", "focus":[.75,.4], "zoom":[1.12,1]}
+        result = background_config(bg, self.root, lambda path: path.name, "background")
+        self.assertEqual((result["asset"],result["focus"],result["zoom"]),
+                         ("cover.jpg",[.75,.4],[1.12,1]))
+        with self.assertRaisesRegex(ValueError, "focus"):
+            background_config({**bg,"focus":[2,.4]}, self.root, lambda path: path.name, "background")
+        source = {"id":"S1", "kind":"text", "location":"第 1 段", "file":"手记.txt", "text":"临街的窗亮起。"}
+        shot = {"source":"S1", "quote":source["text"]}
+        plan = {"style":"archive", "shots":[shot,{**shot,"style":"keynote"},{**shot,"transition":None}]}
+        eras = project_for(plan, [source], self.root)["shots"]
+        self.assertEqual(eras[1]["transition"]["type"], "blurPush")
+        self.assertNotIn("transition", eras[2])
