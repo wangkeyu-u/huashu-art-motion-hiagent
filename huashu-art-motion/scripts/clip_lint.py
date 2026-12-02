@@ -8,6 +8,8 @@ uv run scripts/clip_lint.py spec.json [--strict]
 """
 import argparse, json, sys
 from pathlib import Path
+from functools import lru_cache
+import math
 
 ENG = Path(__file__).resolve().parent / 'engine'
 
@@ -19,16 +21,18 @@ def get(o, path):
     return o
 
 
-def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('spec'); ap.add_argument('--strict', action='store_true')
-    a = ap.parse_args()
-    sp = Path(a.spec).resolve(); red, yel = [], []
-    try: spec = json.loads(sp.read_text())
-    except Exception as e: sys.exit(f'🔴 JSON 读不了：{e}')
-    S = json.loads((ENG / 'clip_schema.json').read_text()); C = S['common']
+@lru_cache(maxsize=1)
+def schema():
+    return json.loads((ENG / 'clip_schema.json').read_text(encoding='utf-8'))
+
+
+def check_spec(spec, sp):
+    red, yel = [], []
+    S = schema()
+    C = S['common']
     g = spec.get('grammar'); G = S['grammars'].get(g)
     if not G or not (ENG / 'clips' / f'{g}.js').exists():
-        red.append(f'grammar「{g}」不存在。可用：{" / ".join(S["grammars"])}'); report(red, yel, a); return
+        red.append(f'grammar「{g}」不存在。可用：{" / ".join(S["grammars"])}'); return red, yel
     for k in spec:
         if k.startswith('_'): continue                      # _note 之类的注释键
         if k not in C['spec']:
@@ -57,7 +61,7 @@ def main():
         if not isinstance(q, dict): red.append(f'{tag} 不是对象'); continue
         at, kind = q.get('at'), q.get('kind')
         tag = f'cue[{i}] {kind}@{at}'
-        if not isinstance(at, (int, float)): red.append(f'{tag}：at 要是数字'); continue
+        if type(at) not in (int, float) or not math.isfinite(at): red.append(f'{tag}：at 要是数字'); continue
         if kind not in G['kinds']: red.append(f'{tag}：{g} 没有这个 kind。可用：{" / ".join(G["kinds"])}'); continue
         if at < prev - 1e-9: yel.append(f'{tag}：at 比上一条小（cue 会被按时间重排，确认是故意的）')
         prev = max(prev, at)
@@ -85,14 +89,24 @@ def main():
             if d - max(ats) > 3.0: yel.append(f'最后一条 cue 在 {max(ats)}s，之后还有 {d - max(ats):.1f}s 没有新事件，画面会定住')
     for k, n in seen_at.items():
         if n >= 3: yel.append(f'{n} 条 cue 挤在 {k}s 同一刻：只有最后一条看得清')
-    report(red, yel, a)
+    return red, yel
 
 
-def report(red, yel, a):
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('spec', type=Path)
+    ap.add_argument('--strict', action='store_true')
+    a = ap.parse_args()
+    try:
+        spec = json.loads(a.spec.read_text(encoding='utf-8-sig'))
+        red, yel = check_spec(spec, a.spec.resolve())
+    except (ValueError, OSError, AttributeError, TypeError) as error:
+        sys.exit(f'🔴 无法校验 spec：{error}')
     for r in red: print('🔴', r)
     for y in yel: print('🟡', y)
     if not red and not yel: print('✅ spec 没有发现问题')
     sys.exit(1 if red or (a.strict and yel) else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

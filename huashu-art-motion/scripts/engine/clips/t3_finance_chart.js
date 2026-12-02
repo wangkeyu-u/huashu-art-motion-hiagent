@@ -38,7 +38,12 @@ function palette(ctx) {
 let RED, INK, SUB, GRID, P;
 const CN = '"PuHui-Medium"', CNB = '"PuHui-Bold"', NUM = '"RobotoCondensed", "PuHui-Medium"';
 let L, BUF;
-const fmtv = (d, v) => (d.prefix || '') + TY.fmt(v, d.decimals ?? 1) + (d.suffix || '');
+const fmtv = (d, v) => {
+  const decimals = d.decimals ?? 1;
+  const label = v !== 0 && Math.abs(v) < 0.5 * 10 ** -decimals && decimals > 0
+    ? v.toExponential(2) : TY.fmt(v, decimals);
+  return (d.prefix || '') + label + (d.suffix || '');
+};
 return {
   fonts: ['PuHui-Medium', 'PuHui-Bold'],
   safe: true,
@@ -59,8 +64,8 @@ return {
     }
     const pad = (hi - lo) * 0.08, ticks = CH.ticks(zeroBased ? lo : lo - pad, hi + pad, ctx.portrait ? 5 : 4);
     const step = ticks[1] - ticks[0];                                     // 刻度要把数据整个包住（CH.ticks 只给区间内的整刻度）
-    while (ticks[ticks.length - 1] < hi + pad * 0.5) ticks.push(+(ticks[ticks.length - 1] + step).toFixed(10));
-    while (ticks[0] > (zeroBased ? lo : lo - pad * 0.5)) ticks.unshift(+(ticks[0] - step).toFixed(10));
+    if (ticks[ticks.length - 1] < hi + pad * 0.5) ticks.push(ticks[ticks.length - 1] + step);
+    if (ticks[0] > (zeroBased ? lo : lo - pad * 0.5)) ticks.unshift(ticks[0] - step);
     const titleSz = (ctx.portrait ? 64 : 58) * u, t = TY.fit(c, d.title || '', W - 2 * m, titleSz, 'PuHui-Bold', { maxLines: ctx.portrait ? 3 : 2, weight: '700 ' });
     const sub = (d.unit || '') + (!zeroBased ? (d.unit ? '　' : '') + '纵轴未从 0 开始' : '');
     // 副标题、来源行：放不下先缩一点，再折两行（竖屏长口径会出画）；来源行要让开右下角标
@@ -78,15 +83,21 @@ return {
     const maxW = Math.max(1, ...S.map(r => c.measureText(String(r.label ?? '')).width));
     const xScale = category ? clamp(slot * 0.94 / maxW, 0.7, 1) : 1, stagger = category && slot * 0.94 < maxW * 0.7;
     // 刻度标签按步长定小数位：步长 2.5 就要 1 位，不然 −2.5/2.5/7.5 会被四舍五入印成 −3/3/8（刻度撒谎）
-    let tdec = 0; while (tdec < 4 && Math.abs(step * 10 ** tdec - Math.round(step * 10 ** tdec)) > 1e-6) tdec++;
+    let tdec = 0; while (tdec < 10 && Math.abs(step - Number(step.toFixed(tdec))) > step * 1e-8) tdec++;
     if (kind === 'bar' && Math.min(...vals) < 0) {                       // 负数柱的数值写在柱底下方：最低那根下面留出一行，不然压到类目名
       const vmin = Math.min(...vals), need = 56 * u * fs0;
-      while ((vmin - ticks[0]) / (ticks[ticks.length - 1] - ticks[0]) * F.h < need) ticks.unshift(+(ticks[0] - step).toFixed(10));
+      const gap = Math.min(0.35, need / Math.max(1, F.h));
+      const low = (vmin - gap * ticks[ticks.length - 1]) / (1 - gap);
+      const extra = Math.min(12, Math.ceil((ticks[0] - low) / step));
+      for (let i = 0; i < extra; i++) ticks.unshift(ticks[0] - step);
     }
     const qh1 = ctx.of('highlight')[0], H1 = d.highlight || {}, hiI = qh1 ? (qh1.data && qh1.data.index != null ? qh1.data.index : (H1.index != null ? H1.index : S.length - 1)) : -1;
     if (kind === 'bar' && hiI >= 0 && S[hiI] && S[hiI].value >= 0 && S.some((r, j) => j !== hiI && r.value >= S[hiI].value)) {   // 标注的不是最高那根：文字块要抬到邻柱之上，顶上留够一块（不够就加一档刻度）
       const nL = [C(qh1.text, H1.text), C(qh1.sub, H1.sub)].filter(Boolean).length, need = (52 * nL + 44 + 30) * u * fs0, vmax = Math.max(...vals);
-      while ((ticks[ticks.length - 1] - vmax) / (ticks[ticks.length - 1] - ticks[0]) * F.h < need) ticks.push(+(ticks[ticks.length - 1] + step).toFixed(10));
+      const gap = Math.min(0.35, need / Math.max(1, F.h));
+      const high = (vmax - gap * ticks[0]) / (1 - gap);
+      const extra = Math.min(12, Math.ceil((high - ticks[ticks.length - 1]) / step));
+      for (let i = 0; i < extra; i++) ticks.push(ticks[ticks.length - 1] + step);
     }
     L = { subF, srcF, m, kind, S, zeroBased, ticks, tdec, yS: CH.lin(ticks[0], ticks[ticks.length - 1], F.y + F.h, F.y), F, xs, slot, t, sub, band, category, xFont: xf * xScale, stagger,
       every: category ? 1 : Math.max(1, Math.ceil(n / (ctx.portrait ? 6 : 10))) };
@@ -118,7 +129,7 @@ return {
     // ---- 坐标系（版式之后 0.25s） ----
     const qd = ctx.of('bar', 'line', 'candle')[0] || { at: qt.at + 0.75 }, gStart = Math.min(qt.at + 0.25, qd.at - 0.4);
     const gp = MO.seg(ctx.lt(t, gStart), 0, 0.6);
-    const fmtTick = v => TY.fmt(v, L.tdec);
+    const fmtTick = v => v && Math.abs(v) < 1e-6 ? v.toExponential(2) : TY.fmt(v, L.tdec);
     CH.grid(c, F, L.ticks, yS, gp, { col: GRID, zeroCol: L.zeroBased ? INK : GRID, font: `400 ${28 * u * fs}px ${NUM}`, labelCol: P.tick, side: 'right', lw: 1.5 * u, zeroLw: 3 * u, fmt: fmtTick, labelDy: -10 * u });
     const qh0 = ctx.of('highlight')[0], hi0 = qh0 ? (qh0.data && qh0.data.index != null ? qh0.data.index : (d.highlight && d.highlight.index != null ? d.highlight.index : S.length - 1)) : -1;
     const keep = i => i % L.every === 0 || i === hi0 || (i === S.length - 1 && (S.length - 1) % L.every >= L.every / 2);   // 被标注的那根永远有名字；末尾标签离上一个太近就不硬塞

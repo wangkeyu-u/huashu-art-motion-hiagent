@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from functools import lru_cache
 import codecs
 from contextlib import redirect_stdout
 import io
@@ -14,11 +15,14 @@ import tempfile
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from analysis import tables
+
 VENDOR = Path(__file__).resolve().parent / "analysis/vendor"
 sys.path.insert(0, str(VENDOR))
 pdf_library = VENDOR / "pypdf.zip"
 if pdf_library.is_file():
     sys.path.insert(0, str(pdf_library))
+sys.path.append(str(VENDOR / "excel-reader.zip"))
 WORKBOOKS = {".xlsx", ".xlsm", ".xls"}
 DELIMITED = {".csv", ".tsv"}
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -45,13 +49,14 @@ def dependency_state():
     return statuses
 
 
+@lru_cache(maxsize=1)
 def pandas_module():
     try:
         import numpy
         import pandas
         return pandas
-    except (ImportError, OSError, ValueError) as error:
-        raise ValueError(f"DB-GPT 需要可用的 numpy 和 pandas。请先运行 --check 并加载离线依赖。{error}") from error
+    except (ImportError, OSError, ValueError):
+        return None
 
 
 def db_gpt(frame, name):
@@ -103,40 +108,46 @@ def text_file(path, encoding):
         raise ValueError("文本解码失败，可用 --encoding 指定文件的实际编码") from error
 
 
-def read_delimited(path, options):
+def analyze_table(names, body, measures, options, file_name):
     pd = pandas_module()
-    sep = options.delimiter or ("\t" if path.suffix.lower() == ".tsv" else ",")
+    result = (tables.basic(names, body, measures) if pd is None
+              else db_gpt(pd.DataFrame(body, columns=names), file_name))
+    if options.group_by:
+        group = tables.grouped_result(names, body, measures, options.group_by, options.metric, options.agg)
+        result["stats"]["requested_group"] = group
+        op = "合计" if options.agg == "sum" else "平均"
+        ranked = "、".join(f"{row['label']} {row['value']}" for row in group["series"][:5])
+        result["summary"] += (f"\n{options.metric} 按 {options.group_by} {op}（降序，前 5 组）：{ranked or '无有效记录'}。"
+                              f"跳过字段缺失的 {group['excluded_rows']} 行。全部分组和样本量见 requested_group。")
+    return result
+
+
+def read_delimited(path, options):
     encoding = file_encoding(path, options.encoding)
+    def read(codec):
+        rows = tables.csv_rows(path, codec, options.delimiter, options.header_row or 1)
+        return analyze_table(*tables.normalize(rows, options.header_row or 1), options, path.name)
     try:
-        return pd.read_csv(path, header=options.header_row - 1, sep=sep, encoding=encoding)
+        return read(encoding)
     except UnicodeError as error:
-        if options.encoding or encoding == "utf-16":
+        if options.encoding or encoding != "utf-8-sig":
             raise ValueError("表格解码失败，请用 --encoding 指定实际编码") from error
-        return pd.read_csv(path, header=options.header_row - 1, sep=sep, encoding="gb18030")
-
-
-def table_source(location, frame, path, **metadata):
-    return {
-        "kind": "table", "location": location, **metadata,
-        "analysis": db_gpt(frame, path.name),
-    }
+        return read("gb18030")
 
 
 def read_workbook(path, options):
-    pd = pandas_module()
-    backend = "xlrd" if path.suffix.lower() == ".xls" else "openpyxl"
-    try:
-        with pd.ExcelFile(path, engine=backend) as book:
-            selection = options.sheet or book.sheet_names
-            for name in dict.fromkeys(selection):
-                location = f"工作表「{name}」"
-                try:
-                    frame = book.parse(sheet_name=name, header=options.header_row - 1)
-                    yield table_source(location, frame, path, sheet=name, header_row=options.header_row)
-                except (ValueError, TypeError, IndexError, KeyError, OverflowError) as error:
-                    yield {"kind": "error", "location": location, "message": str(error)}
-    except ImportError as error:
-        raise ValueError(f"读取 {path.suffix} 需要 {backend}。请先运行 --check。{error}") from error
+    for name, rows in tables.workbook_rows(path, options.sheet):
+        location = f"工作表「{name}」"
+        try:
+            if rows is None:
+                raise ValueError("找不到指定工作表")
+            header, rows = tables.workbook_header(rows, options.header_row)
+            analysis = analyze_table(*tables.normalize(rows, header), options, path.name)
+            if options.header_row is None and header > 1:
+                analysis["warnings"].append(f"自动识别第 {header} 行表头，可用 --header-row 覆盖")
+            yield {"kind": "table", "location": location, "sheet": name, "header_row": header, "analysis": analysis}
+        except (ValueError, TypeError, IndexError, KeyError, OverflowError) as error:
+            yield {"kind": "error", "location": location, "message": str(error)}
 
 
 def paragraph_text(element):
@@ -151,7 +162,7 @@ def paragraph_text(element):
     return "".join(parts).strip()
 
 
-def word_table(element, index, path):
+def word_table(element, index, path, options):
     location = f"表格 {index}"
     rows = [
         ["\n".join(filter(None, map(paragraph_text, cell.findall(WORD_NS + "p"))))
@@ -169,30 +180,30 @@ def word_table(element, index, path):
     if not all(header) or len(header) != len(set(header)):
         return source
     try:
-        pd = pandas_module()
-        frame = pd.DataFrame(rows[1:], columns=header).replace("", None)
-        for name in frame:
-            cleaned = frame[name].dropna().astype(str).str.strip()
-            if cleaned.empty or cleaned.str.fullmatch(r"[+-]?0[0-9]+").any():
-                continue
-            converted = pd.to_numeric(cleaned, errors="coerce")
-            if converted.notna().all():
-                frame[name] = converted.reindex(frame.index)
-        if len(frame.select_dtypes(include="number").columns):
-            return table_source(location, frame, path, text=text, rows=rows, header_row=1)
+        names, body, measures = tables.normalize(rows, 1)
+        if measures:
+            analysis = analyze_table(names, body, measures, options, path.name)
+            return {**source, "kind": "table", "analysis": analysis, "header_row": 1}
     except (ValueError, TypeError, ImportError, OverflowError) as error:
-        source["warning"] = f"表格原文已提取，DB-GPT 统计未生成：{error}"
+        source["warning"] = f"表格原文已提取，统计未生成：{error}"
     return source
 
 
-def read_word(path):
+def read_word(path, options):
     with ZipFile(path) as package:
         root = ElementTree.fromstring(package.read("word/document.xml"))
     body = root.find(WORD_NS + "body")
     if body is None:
         raise ValueError("找不到 DOCX 正文")
     paragraphs = tables = 0
-    for element in body:
+    def blocks(container):
+        for child in container:
+            if child.tag in (WORD_NS + "p", WORD_NS + "tbl"):
+                yield child
+            elif child.tag in {WORD_NS + tag for tag in ("sdt", "sdtContent", "customXml", "ins")}:
+                yield from blocks(child)
+
+    for element in blocks(body):
         if element.tag == WORD_NS + "p":
             paragraphs += 1
             text = paragraph_text(element)
@@ -200,9 +211,20 @@ def read_word(path):
                 yield {"kind": "text", "location": f"正文段落 {paragraphs}", "text": text}
         elif element.tag == WORD_NS + "tbl":
             tables += 1
-            source = word_table(element, tables, path)
+            source = word_table(element, tables, path, options)
             if source:
+                if "warning" in source:
+                    yield {"kind": "error", "location": source["location"], "message": source.pop("warning")}
                 yield source
+
+
+def unreadable_text(text):
+    if re.search(r"[\x00-\x08\x0e-\x1f]", text):
+        return True
+    compact = "".join(text.split())
+    placeholders = sum(compact.count(char) for char in ("·", "•", "�", "□"))
+    return (compact.count("�") >= 3 or
+            placeholders >= 5 and placeholders > len(compact) / 2 and not any(c.isalpha() for c in compact))
 
 
 def read_pdf(path):
@@ -218,8 +240,8 @@ def read_pdf(path):
             except Exception as error:
                 yield {"kind": "error", "location": location, "message": f"该页提取失败：{error}"}
                 continue
-            if re.search(r"[\x00-\x08\x0e-\x1f]", content):
-                yield {"kind": "error", "location": location, "message": "文本层含无法解码的字符，请确认原文或提供转写。"}
+            if unreadable_text(content):
+                yield {"kind": "error", "location": location, "message": "文本层含无法可靠解码的字符或占位符，请使用本地 OCR 或提供转写。"}
             elif content:
                 yield {"kind": "text", "location": location, "page": index, "text": content}
             else:
@@ -231,9 +253,10 @@ def sources_from(path, options):
     if suffix in WORKBOOKS:
         yield from read_workbook(path, options)
     elif suffix in DELIMITED:
-        yield table_source("数据表", read_delimited(path, options), path, header_row=options.header_row)
+        yield {"kind": "table", "location": "数据表", "header_row": options.header_row or 1,
+               "analysis": read_delimited(path, options)}
     elif suffix == ".docx":
-        yield from read_word(path)
+        yield from read_word(path, options)
     elif suffix == ".pdf":
         yield from read_pdf(path)
     elif suffix in {".txt", ".md"}:
@@ -270,6 +293,8 @@ def analyze(paths, options):
 
 def synopsis(evidence):
     lines = ["# 文件分析证据", ""]
+    if evidence["errors"]:
+        lines += [f"已提取 {len(evidence['sources'])} 项，有 {len(evidence['errors'])} 项未能提取，详见文末。", ""]
     for source in evidence["sources"]:
         lines.extend([f"## {source['id']} · {source['file']} · {source['location']}", ""])
         if source["kind"] == "table":
@@ -294,9 +319,12 @@ def main():
     parser.add_argument("files", nargs="*", type=Path)
     parser.add_argument("--out-dir", type=Path, help="保存 analysis.json 和 analysis.md")
     parser.add_argument("--sheet", action="append", help="可重复指定工作表，默认逐张分析")
-    parser.add_argument("--header-row", type=int, default=1, help="从 1 开始；默认首行表头")
+    parser.add_argument("--header-row", type=int, help="从 1 开始；Excel 默认识别标题后的表头")
     parser.add_argument("--encoding", help="CSV/TSV/TXT/MD 的实际文本编码")
-    parser.add_argument("--delimiter", help="CSV/TSV 分隔字符，默认按扩展名选取")
+    parser.add_argument("--delimiter", help="CSV/TSV 分隔字符，默认自动识别逗号、分号、制表符或竖线")
+    parser.add_argument("--group-by", help="需要汇总的分组列名")
+    parser.add_argument("--metric", help="需要求和或平均的数值列名")
+    parser.add_argument("--agg", choices=("sum", "mean"), help="指定分组统计口径，默认 sum")
     parser.add_argument("--check", action="store_true", help="检查本机的离线文件分析能力")
     args = parser.parse_args()
     if args.check:
@@ -304,15 +332,20 @@ def main():
         return 0
     if not args.files or not args.out_dir:
         parser.error("需要至少一个输入文件和 --out-dir")
-    if args.header_row < 1 or (args.delimiter is not None and len(args.delimiter) != 1):
+    if (args.header_row is not None and args.header_row < 1) or (args.delimiter is not None and len(args.delimiter) != 1):
         parser.error("--header-row 必须为正整数，--delimiter 必须是一个字符")
 
+    if bool(args.group_by) != bool(args.metric) or (args.agg and not args.metric):
+        parser.error("--group-by 和 --metric 必须配对，--agg 用于该组指标")
+    args.agg = args.agg or "sum"
     evidence = analyze(args.files, args)
     json_path, md_path = (args.out_dir.resolve() / f"analysis.{ext}" for ext in ("json", "md"))
     atomic_text(json_path, json.dumps(evidence, ensure_ascii=False, indent=2, allow_nan=False))
     atomic_text(md_path, synopsis(evidence))
     print(json.dumps({
         "evidence": str(json_path), "summary": str(md_path),
+        "status": ("failed" if not evidence["sources"] else "partial" if evidence["errors"] else "ok"),
+        "engines": sorted({s["analysis"]["engine"] for s in evidence["sources"] if s["kind"] == "table"}),
         "tables": sum(item["kind"] == "table" for item in evidence["sources"]),
         "text_blocks": sum(item["kind"] == "text" for item in evidence["sources"]),
         "errors": evidence["errors"],

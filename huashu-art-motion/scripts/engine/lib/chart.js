@@ -14,7 +14,14 @@ CH.lin = (d0, d1, r0, r1) => { const f = v => r0 + (v - d0) / (d1 - d0) * (r1 - 
 CH.ticks = (min, max, n = 5) => {
   const raw = (max - min) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), steps = [1, 2, 2.5, 5, 10];
   const step = steps.map(s => s * mag).find(s => s >= raw) || 10 * mag;
-  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(10)); return out;
+  const first = Math.ceil(min / step);
+  const out = [];
+  for (let i = 0; i <= n + 1; i++) {
+    const value = (first + i) * step;
+    if (!Number.isFinite(value) || value > max + step * 1e-9) break;
+    if (!out.length || value > out[out.length - 1]) out.push(value);
+  }
+  return out.length >= 2 ? out : [min, max];
 };
 CH.mixHex = (a, b, t) => { const A = PAINT.hex(a), B = PAINT.hex(b); return `rgb(${lerp(A[0], B[0], t) | 0},${lerp(A[1], B[1], t) | 0},${lerp(A[2], B[2], t) | 0})`; };
 
@@ -24,7 +31,7 @@ CH.grid = (c, F, ys, yS, p, { col = 'rgba(0,0,0,.14)', zeroCol = '#121212', lw =
   c.save(); c.font = font; c.textBaseline = 'alphabetic';
   ys.forEach((v, i) => {
     const q = MO.lagged(i, ys.length, p, lag), e = MO.quintOut(q); if (q <= 0) return;
-    const y = Math.round(yS(v)) + 0.5, isZero = Math.abs(v) < 1e-9;
+    const y = Math.round(yS(v)) + 0.5, isZero = v === 0;
     c.strokeStyle = isZero ? zeroCol : col; c.lineWidth = isZero ? zeroLw : lw;
     c.beginPath(); c.moveTo(F.x, y); c.lineTo(F.x + F.w * e, y); c.stroke();
     c.globalAlpha = seg(q, 0.3, 1); c.fillStyle = labelCol;

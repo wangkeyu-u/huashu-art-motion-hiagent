@@ -193,10 +193,11 @@ def analyze_csv(file_path, *, frame=None):
                 if len(s) > 0:
                     # 使用 numpy 计算直方图 (10个 bin)
                     hist, bin_edges = np.histogram(s, bins=10)
-                    bins = [
-                        f"{bin_edges[i]:.1f}~{bin_edges[i + 1]:.1f}"
-                        for i in range(len(hist))
-                    ]
+                    for precision in (6, 10, 17):
+                        edges = [format(edge, f".{precision}g") for edge in bin_edges]
+                        if len(set(edges)) == len(edges):
+                            break
+                    bins = [f"{a}~{b}" for a, b in zip(edges, edges[1:])]
                     distributions[col] = {
                         "bins": bins,
                         "counts": [int(x) for x in hist],
@@ -215,15 +216,15 @@ def analyze_csv(file_path, *, frame=None):
                     numeric_summary[col] = {
                         "min": float(s.min()),
                         "max": float(s.max()),
-                        "mean": round(mean_val, 4),
+                        "mean": mean_val,
                         "median": float(s.median()),
-                        "std": round(std_val, 4),
+                        "std": std_val,
                         "q25": float(s.quantile(0.25)),
                         "q75": float(s.quantile(0.75)),
                         "p5": float(s.quantile(0.05)),
                         "p95": float(s.quantile(0.95)),
                         "cv": cv,
-                        "spread": round(spread, 4),
+                        "spread": spread,
                         "skewness": round(skew_val, 3),
                         "kurtosis": round(kurt_val, 3),
                     }
@@ -259,7 +260,8 @@ def analyze_csv(file_path, *, frame=None):
             # 取最多前 6 个分类列
             for col in categorical_cols[:6]:
                 if df[col].nunique() <= 50:
-                    val_counts = df[col].value_counts().head(10)
+                    all_counts = df[col].value_counts()
+                    val_counts = all_counts.head(10)
                     if len(val_counts) > 0:
                         categories[col] = {
                             "labels": [str(x) for x in val_counts.index.tolist()],
@@ -270,10 +272,10 @@ def analyze_csv(file_path, *, frame=None):
                         n_unique = df[col].nunique()
                         total_non_null = int(df[col].notna().sum())
                         # Shannon entropy (log2)
-                        probs = np.array(val_counts.values, dtype=float)
+                        probs = np.array(all_counts.values, dtype=float)
                         if total_non_null > 0:
                             probs = probs / float(total_non_null)
-                        entropy = -float(np.sum(probs * np.log2(probs + 1e-12)))
+                        entropy = -float(np.sum(probs[probs > 0] * np.log2(probs[probs > 0])))
                         # Concentration ratio: top-3 share
                         top3_share = (
                             round(val_counts.head(3).sum() / total_non_null * 100, 1)
@@ -301,12 +303,7 @@ def analyze_csv(file_path, *, frame=None):
                         .groupby(col)[primary_metric]
                         .agg(["count", "mean", "sum"])
                     )
-                    grp = (
-                        pd.DataFrame(grouped)
-                        .reset_index()
-                        .sort_values("sum", ascending=False)
-                        .head(5)
-                    )
+                    grp = grouped.sort_values("sum", ascending=False).head(5)
                     if not grp.empty:
                         segment_breakdown.append(
                             {
@@ -314,12 +311,12 @@ def analyze_csv(file_path, *, frame=None):
                                 "metric": primary_metric,
                                 "leaders": [
                                     {
-                                        "name": str(row[col]),
+                                        "name": str(group_name),
                                         "count": int(row["count"]),
-                                        "mean": round(float(row["mean"]), 2),
-                                        "sum": round(float(row["sum"]), 2),
+                                        "mean": float(row["mean"]),
+                                        "sum": float(row["sum"]),
                                     }
-                                    for _, row in grp.iterrows()
+                                    for group_name, row in grp.iterrows()
                                 ],
                             }
                         )
@@ -375,7 +372,7 @@ def analyze_csv(file_path, *, frame=None):
                             x.strftime("%Y-%m-%d") for x in monthly.index
                         ]
                         time_series["values"] = [
-                            round(float(x), 2) for x in monthly.values
+                            float(x) for x in monthly.values
                         ]
                         if len(monthly) >= 2:
                             idx = np.arange(len(monthly), dtype=float)
@@ -387,16 +384,16 @@ def analyze_csv(file_path, *, frame=None):
                             peak_idx = int(np.argmax(monthly.values))
                             trough_idx = int(np.argmin(monthly.values))
                             pct_change = (
-                                safe_div(last_val - first_val, abs(first_val)) * 100
+                                (last_val - first_val) / abs(first_val) * 100 if first_val else None
                             )
                             time_series_diagnostics = {
                                 "date_col": date_col,
                                 "metric": num_col,
                                 "points": int(len(monthly)),
-                                "start": round(first_val, 2),
-                                "end": round(last_val, 2),
-                                "change_pct": round(pct_change, 1),
-                                "slope": round(slope, 4),
+                                "start": first_val,
+                                "end": last_val,
+                                "change_pct": round(pct_change, 1) if pct_change is not None else None,
+                                "slope": slope,
                                 "volatility_pct": round(
                                     safe_div(monthly.std(), abs(monthly.mean())) * 100,
                                     1,
@@ -406,19 +403,17 @@ def analyze_csv(file_path, *, frame=None):
                                 "peak_date": monthly.index[peak_idx].strftime(
                                     "%Y-%m-%d"
                                 ),
-                                "peak_value": round(float(monthly.iloc[peak_idx]), 2),
+                                "peak_value": float(monthly.iloc[peak_idx]),
                                 "trough_date": monthly.index[trough_idx].strftime(
                                     "%Y-%m-%d"
                                 ),
-                                "trough_value": round(
-                                    float(monthly.iloc[trough_idx]), 2
-                                ),
+                                "trough_value": float(monthly.iloc[trough_idx]),
                             }
                     except Exception as e:
                         log(f"时间序列处理失败: {e}")
 
                 # 额外时序列（最多再加2个）
-                for extra_col in numeric_cols[1:3]:
+                for extra_col in [col for col in numeric_cols if col != num_col][:2]:
                     df_ts_extra = df_ts.dropna(subset=[extra_col]).copy()
                     if not df_ts_extra.empty:
                         df_ts_extra = df_ts_extra.set_index(date_col)
@@ -440,7 +435,7 @@ def analyze_csv(file_path, *, frame=None):
                                             for x in monthly_e.index
                                         ],
                                         "values": [
-                                            round(float(x), 2) for x in monthly_e.values
+                                            float(x) for x in monthly_e.values
                                         ],
                                     }
                                 )
@@ -778,10 +773,10 @@ def analyze_csv(file_path, *, frame=None):
         )
         for col, s in numeric_summary.items():
             summary_lines.append(
-                f"- {col}: min={s['min']:.2f}, P5={s['p5']:.2f}, Q25={s['q25']:.2f}, "
-                f"median={s['median']:.2f}, mean={s['mean']:.2f}, Q75={s['q75']:.2f}, "
-                f"P95={s['p95']:.2f}, max={s['max']:.2f}, std={s['std']:.2f}, "
-                f"CV={s['cv']}%({classify_cv(s['cv'])}), spread={s['spread']:.2f}, "
+                f"- {col}: min={s['min']:.10g}, P5={s['p5']:.10g}, Q25={s['q25']:.10g}, "
+                f"median={s['median']:.10g}, mean={s['mean']:.10g}, Q75={s['q75']:.10g}, "
+                f"P95={s['p95']:.10g}, max={s['max']:.10g}, std={s['std']:.10g}, "
+                f"CV={s['cv']}%({classify_cv(s['cv'])}), spread={s['spread']:.10g}, "
                 "skew="
                 f"{s['skewness']}"
                 "("
@@ -1027,6 +1022,8 @@ def analyze_csv(file_path, *, frame=None):
                 f"【时间序列】检测到时间列，已按月/日聚合 {time_series['name']} 趋势"
             )
             if time_series_diagnostics:
+                change = time_series_diagnostics["change_pct"]
+                change_label = "未定义（起点为零）" if change is None else f"{change}%"
                 summary_lines.append(
                     "- 时间字段="
                     f"{time_series_diagnostics['date_col']}"
@@ -1039,8 +1036,8 @@ def analyze_csv(file_path, *, frame=None):
                     f"{time_series_diagnostics['end']}"
                     ", "
                     "整体变化="
-                    f"{time_series_diagnostics['change_pct']}"
-                    "%, 斜率="
+                    f"{change_label}"
+                    ", 斜率="
                     f"{time_series_diagnostics['slope']}"
                     ", "
                     f"波动率={time_series_diagnostics['volatility_pct']}%"

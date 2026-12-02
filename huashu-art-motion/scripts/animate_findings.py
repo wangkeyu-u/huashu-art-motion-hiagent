@@ -24,6 +24,13 @@ def label_source(source):
 
 
 def pool(stats, chart):
+    if chart == "grouped":
+        g = stats.get("requested_group")
+        if not g or not g["series"]:
+            return {}
+        op = "合计" if g["operation"] == "sum" else "平均"
+        return {g["dimension"]: ([row["label"] for row in g["series"]],
+                                 [row["value"] for row in g["series"]], f"{g['metric']}分组{op}")}
     if chart == "trend":
         items = [stats["time_series"], *stats.get("time_series_multi", [])]
         return {
@@ -49,7 +56,7 @@ def pool(stats, chart):
             name: (item["bins"], item["counts"], "区间记录数")
             for name, item in stats["distributions"].items()
         }
-    raise ValueError(f"未知图表类型：{chart}。可用 trend、groups、categories、distribution")
+    raise ValueError(f"未知图表类型：{chart}。可用 grouped、trend、groups、categories、distribution")
 
 
 def chart_spec(shot, source, duration):
@@ -118,28 +125,47 @@ def text_spec(shot, source, duration):
     return {"grammar": "y5_kinetic_type", "theme": THEME, "duration": duration, "cues": [cue]}
 
 
-def suggest(evidence):
-    scenes = []
-    for file in dict.fromkeys(source["file"] for source in evidence):
-        alternatives = [source for source in evidence if source["file"] == file]
-        tables = [source for source in alternatives if source["kind"] == "table"]
-        if tables:
-            selected = None
-            for chart in ("trend", "groups", "categories", "distribution"):
-                selected = next(
-                    ({"source": table["id"], "chart": chart} for table in tables
-                     if pool(table["analysis"]["stats"], chart)), None
-                )
-                if selected:
+def excerpt(source):
+    """Choose a complete, traceable sentence ahead of a heading or a clipped fragment."""
+    sentences = re.split(r"(?<=[。！？；])\s*|(?<=[.!?;])\s+", compact(source["text"]))
+    def score(sentence):
+        return (8 <= len(sentence) <= 80, bool(re.search(r"\d|建议|需要|发现|结论|完成|增长|下降", sentence)),
+                min(len(sentence), 60))
+    best = max(filter(None, sentences), key=score, default="")
+    return best[:80].rstrip(), score(best)
+
+
+def suggest(evidence, max_shots=4):
+    by_file = {}
+    for source in evidence:
+        by_file.setdefault(source["file"], []).append(source)
+    choices = []
+    for sources in by_file.values():
+        primary, extra, quotes = [], [], []
+        for source in sources:
+            if source["kind"] == "table":
+                stats = source["analysis"]["stats"]
+                charts = [{"source": source["id"], "chart": chart}
+                          for chart in ("grouped", "trend", "groups", "categories", "distribution") if pool(stats, chart)]
+                primary.append(charts[0] if charts else {"source": source["id"], "overview": True})
+                extra.extend(charts[1:])
+            elif source.get("text"):
+                quote, rank = excerpt(source)
+                if quote:
+                    quotes.append((rank, {"source": source["id"], "quote": quote}))
+        quotes.sort(key=lambda pair: pair[0], reverse=True)
+        ranked = [shot for _, shot in quotes]
+        choices.append(primary[:1] + ranked[:1] + primary[1:] + ranked[1:] + extra)
+    shots = []
+    for index in range(max(map(len, choices), default=0)):
+        for queue in choices:
+            if index < len(queue):
+                shots.append(queue[index])
+                if len(shots) == max_shots:
                     break
-            scenes.append(selected or {"source": tables[0]["id"], "overview": True})
-            continue
-        first = next((source for source in alternatives if source.get("text")), None)
-        if first:
-            text = compact(first["text"])
-            sentence = re.split(r"(?<=[。！？；])\s*|(?<=[.!?;])\s+", text, maxsplit=1)[0]
-            scenes.append({"source": first["id"], "quote": sentence[:70].rstrip()})
-    return {"title": "文件分析 · 分镜预览", "shots": scenes[:4]}
+        if len(shots) == max_shots:
+            break
+    return {"title": "文件分析 · 分镜预览", "shots": shots}
 
 
 def default_style(shots):
@@ -231,6 +257,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("analysis", type=Path, help="analyze_input.py 生成的 analysis.json")
     parser.add_argument("--plan", type=Path, help="指定要展示的证据和编排顺序")
+    parser.add_argument("--save-plan", type=Path, help="将自动生成的可编辑分镜保存为 JSON")
+    parser.add_argument("--max-shots", type=int, help="自动编排时最多生成几镜，默认 4")
     parser.add_argument("--style", choices=["auto", *STYLES], help="选择整片风格，覆盖逐镜设置")
     parser.add_argument("--background", help="统一替换背景，可填预设名或 #RRGGBB")
     parser.add_argument("--audio", type=Path, help="可选的本地音轨")
@@ -244,7 +272,19 @@ def main():
         sources = evidence.get("sources")
         if evidence.get("schema") != 1 or not isinstance(sources, list) or not sources:
             raise ValueError("需要含有成功证据的 analysis.json")
-        plan = read_object(args.plan) if args.plan else suggest(sources)
+        if args.plan and (args.save_plan or args.max_shots is not None):
+            raise ValueError("--save-plan 和 --max-shots 用于自动编排，与 --plan 分开使用")
+        if args.max_shots is not None and args.max_shots < 1:
+            raise ValueError("--max-shots 必须是正整数")
+        if args.save_plan and (args.save_plan.suffix.lower() != ".json" or
+                               args.save_plan.resolve() == args.analysis.resolve()):
+            raise ValueError("--save-plan 请指定与分析文件不同的 .json 路径")
+        plan = read_object(args.plan) if args.plan else suggest(sources, args.max_shots or 4)
+        if args.save_plan:
+            if args.style:
+                plan["style"] = args.style
+            if args.background:
+                plan["background"] = args.background
         with tempfile.TemporaryDirectory() as folder:
             scratch = Path(folder)
             project = project_for(plan, sources, scratch, args.style)
@@ -252,10 +292,16 @@ def main():
                 project, scratch, None, args.audio, background_override=args.background,
                 background_base=args.plan.resolve().parent if args.plan else None,
             )
+            if args.save_plan:
+                atomic_text(args.save_plan.resolve(), json.dumps(plan, ensure_ascii=False, indent=2))
             atomic_text(out, page)
+        selected = {shot["source"] for shot in plan["shots"]}
+        selected_files = {source["file"] for source in sources if source["id"] in selected}
+        omitted = list(dict.fromkeys(source["file"] for source in sources if source["file"] not in selected_files))
         print(json.dumps({
             "html": str(out), "duration_s": duration, "shots": len(project["shots"]), "warnings": warnings,
-            "sources": [shot["source"] for shot in plan["shots"]],
+            "sources": [shot["source"] for shot in plan["shots"]], "omitted_files": omitted,
+            **({"plan": str(args.save_plan.resolve())} if args.save_plan else {}),
         }, ensure_ascii=False))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as error:
         parser.exit(1, f"构建失败：{error}\n")

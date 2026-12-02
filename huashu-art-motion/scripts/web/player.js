@@ -227,7 +227,7 @@
     stopPreview();
     const era = chapters[chapter.selectedIndex];
     const view = era.transition ? era.transition.dur + (era.transition.delay || 0) + 0.015 : 0;
-    try { showFrame(era.t0 + view); } catch (error) { failure(error); }
+    try { showFrame(era.t0 + Math.min(view, Math.max(0, Math.min(era.t1, duration) - era.t0 - 1 / fps))); } catch (error) { failure(error); }
   };
   png.onclick = () => {
     const shot = cursor.toFixed(2);

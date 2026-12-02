@@ -6,13 +6,11 @@ import base64
 import html
 import json
 import math
-import os
 import re
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
+from clip_lint import check_spec
 from engine.spec_assets import localize
 from showcases import DEMO_NAMES, prepare
 
@@ -66,6 +64,16 @@ def media_url(path, types):
     mime = types.get(path.suffix.lower())
     if not mime:
         raise ValueError(f"素材格式不支持：{path.name}，允许 {'、'.join(types)}")
+    if mime.startswith("image/"):
+        with path.open("rb") as stream:
+            header = stream.read(16)
+        signatures = {
+            "image/png": header.startswith(b"\x89PNG\r\n\x1a\n") and header[12:16] == b"IHDR",
+            "image/jpeg": header.startswith(b"\xff\xd8\xff"),
+            "image/webp": header.startswith(b"RIFF") and header[8:12] == b"WEBP",
+        }
+        if not signatures[mime]:
+            raise ValueError(f"图片内容与 {path.suffix} 格式不符：{path.name}")
     return data_url(path, mime)
 
 
@@ -162,14 +170,10 @@ def validate_clip(path, spec):
         time = cue.get("at")
         if type(time) not in (int, float) or not math.isfinite(time) or time < 0:
             raise ValueError(f"{path.name} 的 cue.at 必须是非负秒数")
-    result = subprocess.run(
-        [sys.executable, str(SKILL / "scripts/clip_lint.py"), str(path)],
-        capture_output=True, text=True, encoding="utf-8",
-        env={**os.environ, "PYTHONUTF8": "1"},
-    )
-    if result.returncode:
-        raise ValueError(f"{path.name} 校验失败\n{(result.stdout or result.stderr).strip()}")
-    return result.stdout.splitlines() if "🟡" in result.stdout else []
+    errors, warnings = check_spec(spec, path)
+    if errors:
+        raise ValueError(f"{path.name} 校验失败：" + "；".join(errors))
+    return warnings
 
 
 def font_scripts(sources, extras):
@@ -236,7 +240,7 @@ def build(project, base, title, audio, *, background_override=None, background_b
     )
     transition_source = (ENGINE / "transitions.js").read_text(encoding="utf-8")
     transition_names = set(re.findall(r"^  ([a-zA-Z0-9_]+)\(", transition_source, re.M))
-    eras, clip_sources, scene_sources, warnings = [], [], {}, []
+    eras, clip_sources, scene_sources, warnings = [], {}, {}, []
     for index, shot in enumerate(shots):
         if ("spec" in shot) == ("scene" in shot):
             raise ValueError(f"第 {index + 1} 镜必须填写一个 spec 或 scene")
@@ -277,11 +281,14 @@ def build(project, base, title, audio, *, background_override=None, background_b
             localize(spec, path.parent, encode_image)
             grammar_path = ENGINE / "clips" / f"{spec['grammar']}.js"
             era.update(dur=spec["duration"], motionSpec=spec)
-            clip_sources.append(
-                grammar_path.read_text(encoding="utf-8")
-                + f"\nwindow.MOTION_GRAMMARS[{json_for_script(era['id'])}] = "
-                + f"window.CLIPS[{json_for_script(spec['grammar'])}];"
-            )
+            grammar = spec["grammar"]
+            if grammar not in clip_sources:
+                key = json_for_script(grammar)
+                clip_sources[grammar] = (
+                    f"window.MOTION_GRAMMARS[{key}] = function () {{\n"
+                    + grammar_path.read_text(encoding="utf-8")
+                    + f"\nreturn window.CLIPS[{key}];\n}};"
+                )
         else:
             scene = identifier(shot["scene"], "scene")
             if not shot.get("script"):
@@ -320,7 +327,7 @@ def build(project, base, title, audio, *, background_override=None, background_b
     sources.extend([
         transition_source,
         (ENGINE / "clip.js").read_text(encoding="utf-8"),
-        *clip_sources,
+        *clip_sources.values(),
         *(path.read_text(encoding="utf-8") for path in sorted(set(scene_sources.values()))),
         (WEB / "timeline.js").read_text(encoding="utf-8"),
         (ENGINE / "engine.js").read_text(encoding="utf-8"),

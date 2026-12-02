@@ -8,7 +8,7 @@ The Skill analyzes Excel and CSV data with the bundled DB-GPT csv-data-analysis 
 
 Download [dist/huashu-art-motion.zip](dist/huashu-art-motion.zip) and import the ZIP into HiAgent as a Skill. The archive contains one top-level huashu-art-motion/ directory.
 
-The runtime is designed for network-restricted sandboxes. HTML output embeds its scripts, fonts, and supplied media. Excel statistics require compatible offline NumPy and pandas packages. PDF text extraction, DOCX text extraction, and animation building use bundled or standard-library components.
+The runtime is designed for network-restricted sandboxes. HTML output embeds its scripts, fonts, and supplied media. The bundled spreadsheet readers support basic statistics and explicit group totals or means with only Python. Compatible NumPy and pandas packages enable the full DB-GPT engine. PDF text extraction, DOCX text extraction, and animation building use bundled or standard-library components.
 
 Set a background for the whole video or for individual shots. Use a solid color, a gradient, a texture, or an uploaded image. See [background examples](huashu-art-motion/references/hiagent-runtime.md#动画背景).
 

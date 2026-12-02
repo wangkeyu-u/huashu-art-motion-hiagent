@@ -35,7 +35,7 @@ async function boot() {
   }
   (window.EXTRA_ASSETS || []).forEach(s => list.add(s));
   try { await Promise.all([...list].map(async s => { IMG[s] = await load(s); })); }
-  catch (src) { window.__bootFailed = `图片加载失败：${src}（段的 assets / plate / window.EXTRA_ASSETS 里点名的文件不存在或不是图片）`; console.error('BOOT FAILED\n' + window.__bootFailed); return; }
+  catch (src) { window.__bootFailed = `图片加载失败：${src}（段的 assets / plate / window.EXTRA_ASSETS 里点名的文件不存在或不是图片）`; throw new Error(window.__bootFailed); }
   const faces = await Promise.all(window.FONT_FACES.map(async f => {
     const face = new FontFace(f.family, `url(${f.url})`, f.desc || {});
     return face.load();

@@ -8,11 +8,19 @@
 python3 "<skill>/scripts/analyze_input.py" "销售.xlsx" "流程.pdf" "复盘.docx" --out-dir "<工作目录>/evidence"
 ```
 
-- 先读 stdout 中实际成功数和未提取项，再读 `analysis.md`。需要核对详细统计、整段原文或表格单元时，用 `analysis.json` 按 `S1`、`S2` 等证据号查。
-- Excel/CSV/TSV 用随包 DB-GPT 引擎。工作簿默认逐张统计，可用重复的 `--sheet "明细"` 选择。前面有说明行时用 `--header-row 3`（从 1 开始），不同表头位置的 sheet 分开运行。公式只会读附件已有的缓存值。越过表头猜测列含义前先确认字段和单位。
+- 先读 stdout 中的 `status`（ok、partial、failed）、统计引擎 `engines`、成功数和未提取项，再读 `analysis.md`。需要核对详细统计、整段原文或表格单元时，用 `analysis.json` 按 `S1`、`S2` 等证据号查。
+- Excel/CSV/TSV 优先用 DB-GPT，缺少其数值库时使用随包基础统计。工作簿默认逐张统计，可用重复的 `--sheet "明细"` 选择。会识别空行或单列标题后的多列表头，识别结果保存在每个表的 header_row。手动指定时用 `--header-row 3`（从 1 开始），不同表头位置的 sheet 分开运行。公式只会读附件已有的缓存值。越过表头猜测列含义前先确认字段和单位。
 - PDF 提取文本层并保留页码。混有无文本层的页时，读取成功的页照常处理，无文本页会列出。需要扫描页或图片中的文字时，可使用平台已有的本地 OCR 或转写结果。PDF 表格从文本层得到的列序可能丢失。只有对照原表核准行列和值后，才把它整理成 CSV 重新跑 DB-GPT。
 - DOCX 保留正文段落与表格序号。规则表格有单层表头和可识别的数值列时，也用 DB-GPT 统计。合并单元格等复杂表格保留文字证据。旧版 DOC 可转存成 DOCX。
-- TXT 和 MD 按段读取。CSV/TSV 自动尝试 UTF-8、带 BOM 的 UTF-16，或 GB18030。可以用 `--encoding`、`--delimiter` 指定例外。
+- TXT 和 MD 按段读取。CSV/TSV 自动尝试 UTF-8、带 BOM 的 UTF-16，或 GB18030。分隔表自动识别逗号、分号、制表符和竖线。可用 `--encoding`、`--delimiter` 指定例外，前导零编号和字面值 NA 会保留。
+
+用户指定了分组列、指标和口径时，直接按字段计算。例如按地区比较平均毛利：
+
+```bash
+python3 "<skill>/scripts/analyze_input.py" "销售.xlsx" --sheet "明细" --group-by "地区" --metric "毛利" --agg mean --out-dir evidence
+```
+
+`--agg sum` 求和，`mean` 求有效记录的算术平均。缺分组值或缺指标值的行不参与；`stats.requested_group` 提供每组值、有效记录数和排除行数。动画里用 `"chart":"grouped"` 直接引用结果。比率的加权汇总需要核对分子与分母。
 
 ## 2. 分析并选择证据
 
@@ -52,7 +60,7 @@ PDF/Word 结合上下文提炼主题、结论、步骤、争议或行动，按�
 python3 "<skill>/scripts/animate_findings.py" "<工作目录>/evidence/analysis.json" --plan "plan.json" --out "<产物目录>/analysis-motion.html"
 ```
 
-不传 `--plan` 会按每个文件择一镜生成快速预览。长文档和多个工作表需要按实际问题选证据。可加 `--audio "旁白.wav"`，使用本地录音。成品按普通动画流程交付。
+不传 `--plan` 时优先覆盖不同文件，然后补选其他工作表、摘句和图表，默认最多 4 镜。可用 `--max-shots 8 --save-plan plan.json` 保存实际编排。返回的 `omitted_files` 列出没有入镜的文件。可修改分镜后用 `--plan plan.json` 重建。可加 `--audio "旁白.wav"`，使用本地录音。成品按普通动画流程交付。
 
 ## 离线依赖
 
@@ -61,6 +69,5 @@ python3 "<skill>/scripts/analyze_input.py" --check
 ```
 
 - 普通动画、PDF 文本、DOCX 文字和原始表格提取，在 Python 3.9+ 下可直接运行，PDF 解析器随包提供。
-- Excel/CSV/TSV 和 Word 数值表要跑 DB-GPT 时载入 `numpy`、`pandas`。读取 XLSX/XLSM 还需 `openpyxl` 和其依赖 `et-xmlfile`。旧版 XLS 解析器随包提供。
-- 优先用 HiAgent 已配置的包。需要补装时，使用已有离线依赖包中与你的 Python 版本和 Linux 架构匹配的 wheel。先解开外层依赖 ZIP 和所需小 ZIP，集中放在同一个 wheel 目录，按平台的依赖上传流程配置。若环境允许在本地目录安装，可用 `python3 -m pip install --no-index --find-links "<wheel目录>" -r "<skill>/references/dbgpt/requirements-analysis.txt"`。Pandas 的传递依赖由匹配的 wheel 一并提供。
-- 若当前没有表格数值依赖，仍可提取 PDF/DOCX 内容。分析失败的表不进入数值动画。平台文件交付只需要成品 HTML 或经授权的证据文件。
+- XLSX/XLSM、XLS 和 CSV/TSV 的读取器已打包。只装 Python 时，`offline-basic` 提供行列数、缺失和重复、数值合计/均值/极值、分类计数与分组比较。DOCX 规则数值表使用同一统计路径。
+- DB-GPT 的相关性、异常、时间趋势等高级能力需要与当前 Python 和系统架构匹配的离线 NumPy/pandas。优先使用平台已有依赖，需要补装时从本地 wheel 目录安装 `references/dbgpt/requirements-analysis.txt`。扫描 PDF 需要平台已有的本地 OCR 或用户提供的转写。

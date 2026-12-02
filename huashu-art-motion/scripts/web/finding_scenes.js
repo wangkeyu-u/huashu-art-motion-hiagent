@@ -4,6 +4,9 @@
   const numbers = 'RobotoCondensed';
   const clamp = U.clamp;
   const formats = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 4});
+  function formatValue(value) {
+    return value !== 0 && Math.abs(value) < 0.0001 ? value.toExponential(2) : formats.format(value);
+  }
 
   function rect(c, x, y, w, h, fill) {
     c.fillStyle = fill; c.fillRect(x, y, w, h);
@@ -51,7 +54,7 @@
       const level = box.y + box.h * i / 3;
       line(c, [box.x, level], [box.x + box.w - 43, level], palette.grid);
       const mark = hi + pad - (hi - lo + 2 * pad) * i / 3;
-      words(c, formats.format(mark), box.x + box.w, level - 8, 40, 14,
+      words(c, formatValue(mark), box.x + box.w, level - 8, 40, 14,
         palette.sub, {family: numbers, right: true});
     }
     const head = CH.line(c, positions, p, {col: palette.accent, lw: 4.5, head: false});
@@ -63,7 +66,7 @@
         const labelX = isLast ? x + 5 : x;
         const labelWidth = box.w * .38;
         const valY = cy - 27 < box.y ? cy + 9 : cy - 28;
-        words(c, formats.format(series[i].value), labelX, valY, labelWidth, 22, palette.ink, {family: numbers, right: isLast});
+        words(c, formatValue(series[i].value), labelX, valY, labelWidth, 22, palette.ink, {family: numbers, right: isLast});
         words(c, series[i].label, labelX, box.y + box.h + 10, labelWidth, 17, palette.sub, {right: isLast});
       }
     });
@@ -89,7 +92,7 @@
         words(c, s.label, box.x, cy - 9, box.w * .25, Math.min(20, row * .48), palette.sub);
         if (!p) return;
         rect(c, Math.min(x(0), end), cy - 5, Math.abs(end - x(0)), 10, palette.accent);
-        words(c, formats.format(s.value), box.x + box.w, cy - 10, box.w * .12, Math.min(21, row * .52),
+        words(c, formatValue(s.value), box.x + box.w, cy - 10, box.w * .12, Math.min(21, row * .52),
           palette.ink, {family: numbers, right: true});
       });
       return;
@@ -106,7 +109,7 @@
       if (!p) return;
       rect(c, center - width / 2, Math.min(y(0), end), width, Math.abs(end - y(0)), palette.accent);
       const labelY = s.value >= 0 ? end - 22 : end + 4;
-      words(c, formats.format(s.value), center - slot * .43, Math.min(box.y + box.h - 18, labelY),
+      words(c, formatValue(s.value), center - slot * .43, Math.min(box.y + box.h - 18, labelY),
         slot * .86, 19, palette.ink, {family: numbers});
     });
   }
@@ -202,11 +205,12 @@
     const panelWidth = w-right-pad;
     const graphTop = tall ? h*.48 : h*.29;
     if (data.kind === 'chart') {
-      const focus = data.series.at(-1);
+      const focus = data.chart === 'line' ? data.series[data.series.length - 1]
+        : data.series.reduce((best, row) => row.value > best.value ? row : best);
       const numY = tall ? h*.205 : h*.36;
       words(c,data.unit,pad,numY - 44,(tall ? w - pad : right) - pad-16,23,p.sub);
       c.save(); c.globalAlpha = ease((t-.22)/.62); c.translate(0,slide(t));
-      words(c,formats.format(focus.value),pad,numY,(tall ? w-pad : right)-pad-16,tall?100:120,p.accent,{family:numbers});
+      words(c,formatValue(focus.value),pad,numY,(tall ? w-pad : right)-pad-16,tall?100:120,p.accent,{family:numbers});
       words(c,focus.label,pad,numY+(tall?114:145), (tall ? w - pad : right) - pad-16,24,p.ink);
       c.restore();
       rect(c,right-16,graphTop-28,panelWidth+18,h*.80-graphTop+70,p.surface);
